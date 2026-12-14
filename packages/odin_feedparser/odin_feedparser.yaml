@@ -4,9 +4,13 @@
 #
 # Purpose
 # -------
-# This package consumes ODIN RSS feeds from odin.dk using the Feedparser custom
-# integration and exposes normalized summary sensors for selected fire stations.
-# Unknown types retain their full summary text; Indsatsleder/ISL reports are excluded.
+# The summary sensors count matching ODIN incidents from the last 24 hours.
+# The example card and rapid-poll buttons use a 48-hour window. All three
+# include unknown incident types. The card shows these with 🚨 and the full
+# RSS summary, including the station even when remove_station is true.
+#
+# All three skip summaries containing a word starting with Indsatsleder or
+# the whole word ISL (case-insensitive). Feedparser entries stay unchanged.
 # User guide: odin_feedparser.README.md, beside this package.
 #
 # The summary sensors are intended for:
@@ -18,14 +22,19 @@
 #   - simple incident count/state visualization
 #
 #
-# Entities created
-# ----------------
-# Feedparser source sensors:
+# Feedparser inputs
+# -----------------
+# Configure the feeds in Feedparser. The source entity IDs below are examples.
+# If yours differ, update each source reference in the package and set
+# odin_entity in the card to the feed you want to display.
 #
 #   sensor.odin_ostjyllands_brandvaesen_feed
 #   sensor.odin_beredskab_fyn_feed
 #
-# Normalized template sensors:
+#
+# Entities created by this package
+# --------------------------------
+# Summary sensors:
 #
 #   sensor.odin_ostjyllands_brandvaesen_feed_summary
 #   sensor.odin_beredskab_fyn_odense_feed_summary
@@ -45,7 +54,7 @@
 # - Feedparser custom integration installed and working (https://github.com/custom-components/feedparser).
 # - The custom template macro file:
 #
-#     config/custom_templates/odin.jinja
+#     /config/custom_templates/odin.jinja
 #
 #
 # Reload after changes
@@ -73,9 +82,9 @@
 #    # Configure the card like this:
 #    #
 #    # header: Title of page if string is not empty.
-#    # station: The stations(s) to display. Multiple entries can be delimited with a pipe, ex.: 'Østjylland|Aarhus'
+#    # station: Station pattern matched against the summary, e.g. 'Østjylland|Aarhus'
 #    # odin_entity: Feedparser entity. Expects date formatting: '%Y-%m-%d %H:%M:%S%z'
-#    # remove_station: Remove station name from report text.
+#    # remove_station: Hide the station for recognized incident types only.
 #    # hours_cutoff: How many hours to display.
 #    #}
 #   {% from 'odin.jinja' import odin_icon, odin_report, odin_incident_regex %}
@@ -403,7 +412,7 @@ template:
           attribution: "Data provided by www.odin.dk/112puls/"
 
 ################################################################################
-# Feedparser source sensors
+# Feedparser settings examples only. Configure the feeds in the UI.
 ################################################################################
 
 # sensor:

@@ -13,8 +13,8 @@ The YAML header includes a Markdown dashboard card example.
    [`odin_feedparser.yaml`](odin_feedparser.yaml) into `/config/packages/`.
 4. Copy [`odin.jinja`](../../custom_templates/odin.jinja) into
    `/config/custom_templates/odin.jinja` and reload custom templates.
-5. If your entity IDs or stations differ, update the summary templates,
-   triggers, polling script defaults, buttons and dashboard card together.
+5. [Set the source IDs and station patterns](odin_feedparser.reference.md#main-dependencies)
+   in the package and any dashboard cards to match your feeds.
 6. Check the Home Assistant configuration and restart to load the package.
 
 Packages can be enabled in `configuration.yaml` with:
@@ -28,11 +28,12 @@ Merge this into an existing `homeassistant:` block if you already have one.
 
 ## Source feeds
 
-The package expects two existing RSS sensors. The `sensor:` block at the end
-of the YAML is commented out. Use it as a settings reference and avoid
-creating duplicate feeds.
+Feedparser creates the two RSS sensors used in this example. **You can keep
+your own sensor names and entity IDs.** Use the IDs shown in Developer Tools →
+States wherever the package or card reads a feed. Leave the commented
+`sensor:` block at the end of the YAML as a settings reference.
 
-| Fire service | Example RSS URL | Expected entity ID | Station in templates |
+| Fire service | Example RSS URL | Example source entity ID | Station in templates |
 | --- | --- | --- | --- |
 | Østjyllands Brandvæsen | `http://odin.dk/rss/RSS.aspx?beredskabsID=1212` | `sensor.odin_ostjyllands_brandvaesen_feed` | `Aarhus` |
 | Beredskab Fyn | `http://odin.dk/rss/RSS.aspx?beredskabsID=1207` | `sensor.odin_beredskab_fyn_feed` | `Odense` |
@@ -42,7 +43,7 @@ to `%Y-%m-%d %H:%M:%S%z`. The examples use local time and a 15-minute refresh
 interval. Leave `match` and `exclude_match` empty so all consumers can filter
 the same entries by station and time.
 
-IDs come from the [Beredskabsstyrelsen RSS address list](https://www.brs.dk/da/nyheder/2016/nye-internetadresser-til-rss-feed-for-1-1-2-alarmer/).
+The numeric feed IDs in the URLs come from the [Beredskabsstyrelsen RSS address list](https://www.brs.dk/da/nyheder/2016/nye-internetadresser-til-rss-feed-for-1-1-2-alarmer/).
 Station areas are documented by [Østjyllands Brandvæsen](https://www.ostbv.dk/brandstationer)
 and [Beredskab Fyn](https://beredskabfyn.dk/beredskab). The filters match city
 names within report text, potentially covering multiple stations.
@@ -57,10 +58,12 @@ entity IDs before replacing the YAML. Configure each feed once in Feedparser
 and check that the package references still match after the switch.
 
 Reload the updated macros and [edit existing Markdown cards](odin_feedparser.reference.md#updating-an-existing-markdown-card)
-separately. The updated card shows unfamiliar incident types with 🚨 and the
-full RSS summary. The macros exclude `Indsatsleder` and standalone `ISL` reports
-from the card, 24-hour summaries and rapid polling. The example card and
-rapid polling look back 48 hours.
+separately. Unfamiliar incident types count toward the 24-hour total and can
+stop rapid polling. The example card shows them with 🚨 and the full RSS
+summary, including the station. The card and rapid-poll buttons look back
+48 hours. The [shared exclusions](odin_feedparser.reference.md#shared-exclusions)
+for `Indsatsleder` and standalone `ISL` apply to all three uses and leave the
+source feed unchanged.
 
 ## Files and configuration
 

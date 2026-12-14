@@ -2,17 +2,32 @@
 
 ## What This Package Does
 
-`odin_feedparser.yaml` consumes ODIN RSS feed entities from the Feedparser custom integration and exposes normalized incident summary sensors.
-
-The package is primarily used for dashboard badges, Markdown cards, conditional cards, and simple alerting around selected fire station events.
+`odin_feedparser.yaml` counts incidents for selected fire stations and lets you
+poll a feed until a new matching report arrives or the polling window expires.
+The example Markdown card in the YAML header reads the individual reports
+directly from Feedparser.
 
 ## Main Dependencies
 
-- Feedparser custom integration.
-- ODIN feed entities:
-  - `sensor.odin_ostjyllands_brandvaesen_feed`
-  - `sensor.odin_beredskab_fyn_feed`
-- Custom template macros in `/config/custom_templates/odin.jinja`.
+Install the Feedparser custom integration and the shared macros in
+`/config/custom_templates/odin.jinja`. Configure two ODIN feeds in Feedparser.
+The package uses these example source entity IDs:
+
+- `sensor.odin_ostjyllands_brandvaesen_feed`
+- `sensor.odin_beredskab_fyn_feed`
+
+**Your Feedparser sensors can have different names and entity IDs.** Find each
+ID in Developer Tools → States and check that its `entries` attribute contains
+the expected reports. For each feed, update the following references:
+
+- In the YAML, use the actual source ID in the summary triggers and macros,
+  the polling script's defaults, selector and timer selection, the buttons,
+  and the polling binary sensors' `feed_entity` attributes.
+- In each dashboard card, set `odin_entity` to the source ID. If you follow
+  different stations, update the station patterns in both the YAML and the card.
+
+Match the complete source ID when editing. A change to a feed ID does not
+require renaming the package's summary sensors or changing any `unique_id`.
 
 ## Main Entities
 
@@ -35,31 +50,31 @@ at the same time. Each run only starts, checks, and cancels its own feed timer.
 
 ## Event selection and unknown reports
 
-Recent entries for the selected station include unrecognized incident types such
-as `Springtæppe`. Explicit exclusions take precedence. Known types keep their
-existing icons.
-Unknown types use 🚨, and `odin_report(summary, remove_station)` returns their
-complete RSS summary, including the station and any additional text. Known types
-keep the existing first-report formatting and optional station removal.
+The station pattern matches the RSS summary case-insensitively. Entries must
+have a valid publication time within the selected window and pass the shared
+exclusions below. An unfamiliar incident type such as `Springtæppe` still qualifies.
 
-Counts and event age use a 24-hour window; the card example and rapid polling use
-48 hours. Rapid polling also detects new unknown events. An explicit
-`exclude_report_regex` still takes precedence for rapid polling and cards that
-configure one. The summary sensors do not apply these per-card exclusions.
-Missing entries and invalid dates retain the existing empty-result behavior.
+| Consumer | Lookback | What happens to a matching report |
+| --- | --- | --- |
+| Summary sensors | 24 hours | Each entry counts. The most recent one determines the event age and color. |
+| Example Markdown card | 48 hours | Known types get their usual icon and first report. Unknown types get 🚨 and the full RSS summary, including the station even when `remove_station` is true. |
+| Rapid polling | 48 hours by default | A new matching entry can stop polling even if its type is unknown. The script compares the publication time, title and summary with the entries present when polling began. |
+
+The polling script accepts an optional `exclude_report_regex`. This extra filter
+applies only to that polling run. A custom card can apply its own filters
+independently. Neither changes the summary sensors.
 
 ### Shared exclusions
 
-`odin_excluded_report_regex()` in `/config/custom_templates/odin.jinja` is the
-single shared exclusion list. It excludes `Indsatsleder` (including longer words
-starting with it) and the standalone abbreviation `ISL`, case-insensitively.
-This covers the feed's `ISL-Forespørgsel` and `ISL-Eftersyn` reports.
+`odin_incident_regex()` checks the entire summary against the exclusions in
+`odin_excluded_report_regex()`. Matching ignores case and skips any summary
+containing a word that starts with `Indsatsleder` or the whole word `ISL`.
+For example, `Indsatslederen` and `ISL-Eftersyn` are excluded. `Islev` still passes.
 
-Excluded reports never enter the ODIN card's event list or summary count, do not
-affect event age or color, and do not stop rapid polling. Additional per-card
-or per-poll exclusions still apply. Raw Feedparser entries remain available for
-inspection; cards must use `odin_incident_regex()` as shown below rather than
-displaying the unfiltered source entries directly.
+Excluded entries stay in Feedparser. They do not appear in the example card,
+affect the count, age or color, or stop rapid polling. In a custom card, use
+`odin_incident_regex()` to select entries before calling `odin_report()` to
+format their text.
 
 ### Updating an existing Markdown card
 
@@ -104,18 +119,15 @@ cannot recover discarded entries. It does not replace the 24/48-hour windows.
 
 Keep the `title`, `summary`, and `published` fields in `inclusions`, with
 `date_format: "%Y-%m-%d %H:%M:%S%z"`. Field inclusions are separate from entry
-filters. The source feeds are currently UI-managed; the commented YAML examples
-are references and should not be enabled as duplicate feeds.
+filters. Use the commented YAML examples as a settings reference.
+Leave them commented out to avoid creating duplicate feeds.
 
 ## Validation
 
-After editing this package:
-
-```bash
-python utils/ha-include-check.py --json
-```
-
-Then run a Home Assistant config check in the live runtime.
+After editing the YAML, check the Home Assistant configuration before loading
+the package. Compare the summary count with the last 24 hours of matching
+`entries` on the source sensor. The example card can show older reports because
+it looks back 48 hours.
 
 After editing `/config/custom_templates/odin.jinja`, reload custom templates from Developer Tools or call `homeassistant.reload_custom_templates`.
 

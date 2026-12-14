@@ -196,8 +196,10 @@ old public copies and download links. The package does not move existing data.
 
 Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
 
-Configure the Danish emergency-service RSS feeds in Feedparser first. The YAML
-includes commented examples for Aarhus and Odense. The summary sensors count
+Configure the Danish emergency-service RSS feeds in Feedparser first. The
+[source entity IDs and stations](packages/odin_feedparser/odin_feedparser.reference.md#main-dependencies)
+for Aarhus and Odense are examples. Use your own feed IDs and station patterns
+in the package and dashboard cards. The summary sensors count
 incidents over 24 hours. The example card and rapid polling use 48 hours.
 To show the full text of unfamiliar incident types, follow the
 [existing card update instructions](packages/odin_feedparser/odin_feedparser.reference.md#updating-an-existing-markdown-card).
