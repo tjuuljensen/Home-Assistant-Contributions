@@ -1,223 +1,110 @@
-# Hue motion sensor Edit sensitivity package for Home Assistant
 # hue_motion_sensor_sensitivity.yaml
-#
+# Adjust physical Hue motion sensors without moving them off the Hue Bridge.
+# Enter the bridge IP and register it, then use the dashboard or
+# call script.hue_motion_sensor_set_sensitivity with entity_id and sensitivity.
+# Registration creates a bridge user and a private file under /config/data.
+# Only explicit write actions change sensitivity. Refresh caches names locally.
+# Requires the Hue integration and /config/utils/hue-motion-sensor-hub-data.py.
+# No other package, custom template or custom card is required.
+# Setup, upgrade and rollback: hue_motion_sensor_sensitivity.README.md
 # Author: Torsten Juul-Jensen
 #
-################################################
-## Changelog
-################################################
-#
-# 1.1.1 (2026-10-09)
-#   Changed
-#   - Replaced the templated curl/jq sensor pipeline with a Python reader.
-#   - Read live hub credentials through the local Core API Unix socket.
-#
-# 1.1.0 (2026-04-22)
-#   Changed
-#   - Fixed stale script entity references in package comments/groups.
-#   - Replaced invalid states() usage in templates (`states('input_text.hue_hubs','options')`).
-#   - Limited motion sensor selector to Hue integration entities only.
-#   - Hardened JSON parsing for `input_text.hue_hubs` with fallback to `[]`.
-#   - Added `unique_id` values to template sensors:
-#     - `hue_motion_sensor_device_name`
-#     - `hue_motion_sensitivity_index`
-#   - Refactored multi-hub credential assignment into
-#     `script.hue_motion_sensor_set_active_hub_credentials`.
-#
-# 1.0.2 (2025-03-28)
-#   Added
-#   - Attribute 'availability' added as attribute on Hue Motion Sensor Hub Data
-#
-# 1.0.1 (2025-02-19)
-#   Changed
-#   - Automation and script syntax updated (no functional changes)
-#
-# 1.0.0 (2023-09-12)
-#   Added
-#   - Version 1.0.0 created
-#
-################################################
-## Explainer
-################################################
-# This package is enabling the ability to edit sensitivity of hue motion sensors through lovelace.
-# Numerouos online articles states that if you want to edit hue motion sensor sensitivity from Home Assistant, 
-# you have to add the sensor to DECONZ or similar.
-# I decided to prove them wrong.
-#  
-#
-################################################ 
-## Known issues
-################################################
-# - The package can only handle configurations with motions sensors on up to two different hubs. This is due to the input_text limit of 255 characters.
-# - If you use browser mod and have added browsers as entities, they will show up as a motion sensor. These are being filtered out by 
-#   rejecting motion sensor entitied with an attribute called "type".
-#
-# 
-################################################
-## Preconditions
-################################################
-# 1. The package operates under the assumption that hue motion sensors can be identified by selecting sensors of the 
-#    "motion" device class and filtering out sensors with an entity_id attribute (motion sensor groups have these attributes,
-#    but a motion sensor does not have it). Furthermore they must not be of state "unavailable".
-#
-#
-################################################ 
-## Installation
-################################################
-# 1. Place this package file in /config/packages/ and its Python reader in /config/utils/.
-# 2. Restart your Home Assistant instance to load the package file.
-# 3. Optional: Add Entity cards to your Lovelace interface to access package options
-# 4. Enter your Hue hub IP address in the field input_text.hue_hub_ip
-# 5. Press the physical button on your Hue hub
-# 6. Run script.hue_motion_sensor_register_hub_user (If you added my entity cards, you can find it in the Hue motion sensor config group
-# 7. The field input_text.hue_hub_username should now contain a long unique username and you should be good to go.
-# 
-#
-################################################ 
-## Lovelace config
-################################################ 
-# (Optional) Suggested grouped Lovelace cards.
-# This layout splits controls into:
-#   1) Hub config
-#   2) Sensor selection and sensitivity
-#   3) Script control and maintenance
-#
-#type: vertical-stack
-#cards:
-#  - type: entities
-#    title: Hue Motion - Hub Config
-#    show_header_toggle: false
-#    entities:
-#      - entity: input_select.hue_hubs
-#      - entity: input_text.hue_hub_ip
-#      - entity: input_text.hue_hub_username
-#      - entity: input_text.hue_hubs
-#      - type: divider
-#      - entity: script.hue_motion_sensor_register_hub_user
-#        name: Register Hub User
-#      - entity: script.hue_motion_sensor_set_active_hub_credentials
-#        name: Sync Selected Hub Credentials
-#  - type: entities
-#    title: Hue Motion - Sensitivity
-#    show_header_toggle: false
-#    entities:
-#      - entity: input_select.motion_sensor_entities
-#      - entity: input_select.hue_motion_sensitivity
-#      - entity: sensor.hue_motion_sensor_device_name
-#        name: Selected Device Name
-#      - type: custom:multiple-entity-row
-#        entity: sensor.hue_motion_sensor_hub_data
-#        name: Configured sensitivity
-#        show_state: false
-#        entities:
-#          - attribute: sensitivity
-#            name: Sens.
-#          - attribute: sensitivitymax
-#            name: S.Max
-#          - attribute: device_id
-#            name: ID
-#      - type: divider
-#      - entity: script.hue_motion_sensor_write_config_to_sensor
-#        name: Write Sensitivity To Sensor
-#  - type: entities
-#    title: Hue Motion - Script Control
-#    show_header_toggle: false
-#    entities:
-#      - entity: script.hue_motion_sensors_fill_hue_sensor_input_select_2
-#        name: Refresh Motion Sensor And Hub Lists
-#      - entity: automation.hue_motion_sensor_fill_input_selects_with_data
-#        name: Fill input selects with data
-#      - entity: automation.hue_motion_sensor_refresh_data_when_selected_sensor_changes
-#        name: Refresh data when selected sensor changes
-#      - entity: >-
-#          automation.hue_motion_sensor_multihub_fetch_data_when_input_selects_change
-#        name: Multihub fetch data when input select changes
-#
-
-
-################################################
-## Input Text
-################################################
+# Changelog
+# 2.3.3 (2026-12-14) Accept either Hue Hub or Hue Bridge with the saved number.
+# 2.3.2 (2026-12-14) Follow Hue names or save a local name for a registered bridge.
+# 2.3.1 (2026-12-14) Use Hue Bridge names and Register bridge throughout setup.
+# 2.3.0 (2026-12-14) Register and renew any number of hubs. Keep the
+#   full selector list when the dashboard summary switches to a count.
+# 2.2.0 (2026-12-14) Identify hubs automatically, add without overwriting,
+#   and require an explicit hub name when renewing access.
+# 2.1.0 (2026-12-14) Add a read-only compatibility report for paired bridges.
+# 2.0.0 (2026-12-14) Register each bridge again. Keep keys out of helper states,
+#   match sensors by Zigbee address, and support independent verified writes.
+# 1.1.1 (2026-10-09) Replaced the curl/jq reader with Python.
+# 1.1.0 (2026-04-22) Restricted the selector to Hue and added multi-hub helpers.
+# 1.0.2 (2025-03-28) Added availability to the hub data sensor.
+# 1.0.1 (2025-02-19) Updated automation and script syntax.
+# 1.0.0 (2023-09-12) Initial version.
 
 input_text:
-
   hue_hub_ip:
-    name: Hue Hub IP
+    name: Bridge IP
     icon: mdi:ip-network-outline
     max: 15
 
+  hue_bridge_display_name:
+    name: New local name
+    icon: mdi:form-textbox
+    initial: ""
+    max: 64
+
+  # Keep the existing IDs for dashboards. Never restore old API keys into HA.
   hue_hub_username:
-    name: Hue Hub Username
+    name: Setup status
     icon: mdi:account
+    initial: "Enter a bridge IP"
     max: 255
 
   hue_hubs:
-    name: Hue Hubs
+    name: Registered bridges
     icon: mdi:ip-network-outline
+    initial: "None registered"
     max: 255
-
-
-################################################
-## Input Select
-################################################
 
 input_select:
-
   hue_hubs:
-    name: Hue Hubs
-    options:
-      - "Undefined"
-
+    name: Saved bridges
+    options: ["Undefined"]
 
   hue_motion_sensitivity:
-    name: Hue Motion Sensor Sensitivity
-    options:
-      - Very low
-      - Low
-      - Medium
-      - High
-      - Very high
+    name: New sensitivity
+    options: ["Unavailable"]
 
-
-  motion_sensor_entities: 
-    name: Hue Motion Sensor Entities
-    options:
-    - "Undefined"
-
-
-
-################################################
-## Shell command
-################################################
+  motion_sensor_entities:
+    name: Motion sensor
+    options: ["Undefined"]
 
 shell_command:
-
-  # Use Philips Hue API to configure sensitivity of Hue motion sensor
-  set_hue_motion_sensor_sensitivity: 'curl --insecure -X PUT https://{{ states("input_text.hue_hub_ip") }}/api/{{ states("input_text.hue_hub_username") }}/sensors/{{ states("sensor.hue_motion_sensor_hub_data") }} -d ''{"config" : {"sensitivity": {{ states("sensor.hue_motion_sensitivity_index") | string() }} }}'''
-
-  # Register User on Hue hub
-  hue_hub_register_user: 'curl --insecure -X POST https://{{ states("input_text.hue_hub_ip") }}/api/ -d ''{"devicetype" : "homeassistant#command_line" }'''
-  # returns: [{"success":{"username":"xxxxxxx-all-random-sssss"}}]
-
-
-################################################
-## Command line
-################################################
-
+  hue_motion_sensor_diagnose: python3 /config/utils/hue-motion-sensor-hub-data.py --diagnose
+  hue_motion_sensor_list_hubs: python3 /config/utils/hue-motion-sensor-hub-data.py --list
+  hue_motion_sensor_refresh_bridge_names: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py
+    {% if name_edit is mapping %}
+    --rename --target-b64 '{{ name_edit | to_json | base64_encode }}'
+    {% else %}
+    --refresh-names
+    {% endif %}
+  hue_hub_register_user: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py
+    --target-b64 '{{ motion_target | to_json | base64_encode }}'
+    --register '{{ address if address is match("^[0-9.]{7,15}$") else "invalid" }}'
+    {% if renew_hub | default('') %}
+    --renew '{{ renew_hub if renew_hub is string and renew_hub is match("^Hue (Bridge|Hub) [1-9][0-9]*$") else "invalid" }}'
+    {% endif %}
+  set_hue_motion_sensor_sensitivity: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py
+    --target-b64 '{{ motion_target | to_json | base64_encode }}'
+    --set '{{ level if level in ["very low", "low", "medium", "high", "very high"] else "invalid" }}'
 
 command_line:
-    
   - sensor:
       name: Hue Motion Sensor Hub Data
       unique_id: hue_motion_sensor_hub_data
-      # Only the non-secret device name enters argv; credentials stay in the reader.
       command: >-
-        python3 /config/utils/hue-motion-sensor-hub-data.py
-        --device-name-b64 '{{ states("sensor.hue_motion_sensor_device_name") | base64_encode }}'
-      value_template: "{{ value_json.device_id }}"
-      availability: "{{ states('input_text.hue_hub_ip') not in ['unknown','unavailable', none] and states('sensor.hue_motion_sensor_device_name') not in ['unknown','unavailable', none]}}"
-      scan_interval: 2592000 # 30 days
-      json_attributes: 
+        python3 /config/utils/hue-motion-sensor-hub-data.py --read
+        {% set entity = states('input_select.motion_sensor_entities') %}
+        {% set links = device_attr(entity, 'connections') or [] %}
+        {% set addresses = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
+        --target-b64 '{{ dict(entity=entity, entry=config_entry_id(entity),
+          mac=addresses[0] if addresses | count == 1 else '') | to_json | base64_encode }}'
+      scan_interval: 2592000
+      value_template: "{{ value_json.device_id | default('unknown') }}"
+      json_attributes:
+        - source_entity
+        - hub
+        - error
+        - level
+        - levels
         - device_id
         - name
         - productname
@@ -229,392 +116,401 @@ command_line:
         - sensitivitymax
         - 'on'
 
-
-################################################
-## Template sensors
-################################################
-
 template:
-
-  - sensor:     
-
-  # The name of the device holding the entity - used for querying the API
+  - sensor:
       - name: Hue motion sensor device name
         unique_id: hue_motion_sensor_device_name
-        state: >
-          {% set motionsensor = states('input_select.motion_sensor_entities') %}
-          {% set deviceid = device_id(motionsensor) %}
-          {{ device_attr(deviceid,'name') if deviceid is not none else ''}}
+        state: >-
+          {{ device_attr(states('input_select.motion_sensor_entities'), 'name') or '' }}
         attributes:
-          id: >
-            {% set motionsensor = states('input_select.motion_sensor_entities') %}
-            {{ device_id(motionsensor) }}
+          id: "{{ device_id(states('input_select.motion_sensor_entities')) }}"
         icon: mdi:label-outline
 
-
-  # The numeric index value of the sensitivity input select 
       - name: Hue Motion Sensitivity Index
         unique_id: hue_motion_sensitivity_index
-        state: >
-          {% set input_select_sensor = 'input_select.hue_motion_sensitivity' %}
-          {%- set options =  state_attr(input_select_sensor,'options') %}
-          {%- set options_count = options | count() %}
-          {%- for i in range(0,options_count) %}
-            {%- set selected=options[i] %}
-            {%- if selected==states(input_select_sensor) %}
-              {{ i }}
-              {%- break %}
-            {%- endif %}
-          {%- endfor %}
+        state: >-
+          {% set levels = state_attr('sensor.hue_motion_sensor_hub_data', 'levels') or [] %}
+          {% set selected = states('input_select.hue_motion_sensitivity') %}
+          {{ levels.index(selected) if selected in levels else none }}
         icon: mdi:pound
 
-
-################################################
-## Automation
-################################################
-
 automation:
-
-  - id: hue_motion_sensor_refresh_hub_selection
-    alias: 'Hue motion sensor: Multihub fetch data when input selects change'
-    description: Update Value when input select changes
-    triggers:
-    - trigger: state
-      entity_id:
-      - input_select.hue_hubs
-      id: hub_change
-    - trigger: template
-      value_template: '{{ is_state(''sensor.hue_motion_sensor_hub_data'',''unknown'')
-        }}'
-      alias: When hub identifier number is unknown
-      id: hub_identifier_unknown
-    - trigger: state
-      entity_id:
-      - input_select.hue_hubs
-      from: Undefined
-      id: after_start
-    condition: []
-    actions:
-    - choose:
-      - conditions:
-        - condition: trigger
-          id:
-          - hub_change
-        sequence:
-        - action: script.hue_motion_sensor_set_active_hub_credentials
-          data: {}
-          alias: Update Hub IP and username
-      - conditions:
-        - condition: trigger
-          id:
-          - hub_identifier_unknown
-          - after_start
-        sequence:
-        - repeat:
-            count: '{{ (state_attr(''input_select.hue_hubs'',''options'') | length)-1
-              }}'
-            sequence:
-            - action: input_select.select_next
-              data:
-                cycle: true
-              target:
-                entity_id: input_select.hue_hubs
-            - action: script.hue_motion_sensor_set_active_hub_credentials
-              data: {}
-              alias: Update Hub IP and username
-              enabled: true
-            - action: homeassistant.update_entity
-              data: {}
-              target:
-                entity_id: sensor.hue_motion_sensor_hub_data
-              alias: Get hub data for the selected sensor
-              enabled: true
-            - wait_template: '{{ not is_state(''sensor.hue_motion_sensor_hub_data'',''unknown'')
-                }}'
-              continue_on_timeout: true
-              alias: Wait for sensor sensitivity to change or on timeout
-              timeout: 00:00:05
-              enabled: true
-            - if:
-              - condition: template
-                value_template: '{{  state_attr(''input_select.hue_motion_sensitivity'',''options'')[int(state_attr(''sensor.hue_motion_sensor_hub_data'',''sensitivity''),0)]
-                  != states(''input_select.hue_motion_sensitivity'')  }}'
-                alias: Selected sensitivity in UI differs from sensor sensitivity
-              then:
-              - action: input_select.select_option
-                data:
-                  option: '{{ state_attr(''input_select.hue_motion_sensitivity'',''options'')[int(state_attr(''sensor.hue_motion_sensor_hub_data'',''sensitivity''),0)]
-                    }}'
-                target:
-                  entity_id: input_select.hue_motion_sensitivity
-                alias: Set sensitivity input select to actual configured value
-              - stop: Hub data found on other hub
-    mode: parallel
-    max: 10
-  
-  
   - id: hue_motion_sensor_populate_selectors
     alias: 'Hue motion sensor: Fill input selects with data'
-    description: Based on the attribute sensitivitymax, the sensitivity selector has 3 or 5 levels to choose from
     triggers:
-    - trigger: template
-      value_template: '{{ state_attr(''sensor.hue_motion_sensor_hub_data'',''sensitivitymax'')==2 }}'
-      id: sensitivity_basic
-      alias: When sensitivity of sensor is basic (three levels)
-    - trigger: template
-      value_template: '{{ state_attr(''sensor.hue_motion_sensor_hub_data'',''sensitivitymax'')==4 }}'
-      id: sensitivity_advanced
-      alias: When sensitivity of sensor is advanced (five levels)
-    - trigger: homeassistant
-      event: start
-      id: start
-    - trigger: event
-      id: reload
-      event_type: event_template_reloaded
-    condition: []
+      - trigger: homeassistant
+        event: start
+      - trigger: event
+        event_type: event_template_reloaded
     actions:
-    - choose:
-      - conditions:
-        - condition: trigger
-          id: sensitivity_basic
-        sequence:
-        - action: input_select.set_options
-          data:
-            options:
-            - Low
-            - Medium
-            - High
-          target:
-            entity_id: input_select.hue_motion_sensitivity
-      - conditions:
-        - condition: trigger
-          id: sensitivity_advanced
-        sequence:
-        - action: input_select.set_options
-          data:
-            options:
-            - Very low
-            - Low
-            - Medium
-            - High
-            - Very high
-          target:
-            entity_id: input_select.hue_motion_sensitivity
-      - conditions:
-        - condition: trigger
-          id: start
-        sequence:
-        - action: input_select.set_options
-          data:
-            options: "{{ states.binary_sensor | selectattr('attributes.device_class',
-              'defined') | selectattr('attributes.device_class','eq','motion') 
-              | selectattr('state','ne','unavailable')
-              | selectattr('entity_id','in', integration_entities('hue'))
-              | rejectattr('attributes.entity_id', 'defined')
-              | rejectattr('attributes.type', 'defined')
-              | map(attribute='entity_id')
-              | list }}"
-          target:
-            entity_id: input_select.motion_sensor_entities
-          alias: Use Service to add all Hue motion sensors to input select
-        - action: input_select.set_options
-          data:
-            options: '{{ (states(''input_text.hue_hubs'') if states(''input_text.hue_hubs'').startswith(''['') else ''[]'') | from_json | map(attribute=''name'') | list }}'
-          target:
-            entity_id: input_select.hue_hubs
-          alias: Update hubs in hue hub input select
-    - action: input_select.select_option
-      data:
-        option: '{{ state_attr(''input_select.hue_motion_sensitivity'',''options'')[int(state_attr(''sensor.hue_motion_sensor_hub_data'',''sensitivity''),0)] }}'
-      target:
-        entity_id: input_select.hue_motion_sensitivity
-      alias: Set sensitivity input select to match motion sensor value
-      enabled: true
+      - action: script.hue_motion_sensors_fill_hue_sensor_input_select
     mode: single
 
+  - id: hue_motion_sensor_refresh_hub_selection
+    alias: 'Hue motion sensor: Refresh bridge setup'
+    triggers:
+      - trigger: state
+        entity_id: input_select.hue_hubs
+        to: null
+        id: recall
+      - trigger: state
+        entity_id: input_text.hue_hub_ip
+        to: null
+        id: edit
+    actions:
+      - if: "{{ trigger.id == 'recall' }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.hue_bridge_display_name
+            data:
+              value: ""
+      - action: script.hue_motion_sensor_set_active_hub_credentials
+        data:
+          recall: "{{ trigger.id == 'recall' }}"
+    mode: queued
 
   - id: hue_motion_sensor_refresh_selected_sensor
     alias: 'Hue motion sensor: Refresh data when selected sensor changes'
-    description: Update value when input select changes
     triggers:
-    - trigger: state
-      entity_id:
-      - input_select.motion_sensor_entities
-      id: entity_updated
-    condition: []
+      - trigger: state
+        entity_id: input_select.motion_sensor_entities
+        to: null
     actions:
-    - choose:
-      - conditions:
-        - condition: trigger
-          id:
-          - entity_updated
-        sequence:
-        - action: homeassistant.update_entity
-          data: {}
-          target:
-            entity_id: sensor.hue_motion_sensor_hub_data
-          alias: Get hub data for the selected sensor
-        - action: input_select.select_option
-          data:
-            option: '{{ state_attr(''input_select.hue_motion_sensitivity'',''options'')[int(state_attr(''sensor.hue_motion_sensor_hub_data'',''sensitivity''),0)] }}'
-          target:
-            entity_id: input_select.hue_motion_sensitivity
-          alias: Set sensitivity input select to actual configured value
-    mode: parallel
-    max: 10
-
-
-################################################
-## Script
-################################################
+      - action: script.hue_motion_sensor_refresh_selection
+    mode: queued
 
 script:
-
   hue_motion_sensor_set_active_hub_credentials:
-    alias: 'Hue motion sensor: Set active hub credentials'
+    alias: 'Hue motion sensor: Load saved bridge IP'
+    description: Display the saved address and registration status for setup only.
     sequence:
-    - variables:
-        selected_hub_ip: >-
-          {%- set hubs = (states('input_text.hue_hubs') if states('input_text.hue_hubs').startswith('[') else '[]') | from_json -%}
-          {%- set selected = hubs | selectattr('name', 'eq', states('input_select.hue_hubs')) | list -%}
-          {{ selected[0].ip if selected | count > 0 else '' }}
-        selected_hub_user: >-
-          {%- set hubs = (states('input_text.hue_hubs') if states('input_text.hue_hubs').startswith('[') else '[]') | from_json -%}
-          {%- set selected = hubs | selectattr('name', 'eq', states('input_select.hue_hubs')) | list -%}
-          {{ selected[0].user if selected | count > 0 else '' }}
-    - if:
-      - condition: template
-        value_template: "{{ selected_hub_ip | length > 0 and selected_hub_user | length > 0 }}"
-      then:
+      - action: shell_command.hue_motion_sensor_list_hubs
+        response_variable: result
+      - variables:
+          hubs: "{{ result.stdout | from_json([]) if result.returncode == 0 else [] }}"
+          selected: >-
+            {{ hubs | select('mapping') | selectattr('name', 'defined')
+               | selectattr('name', 'eq', states('input_select.hue_hubs')) | list
+               if hubs is sequence and hubs is not string else [] }}
+      - if: "{{ recall | default(true) and selected | count == 1 and selected[0].ip is defined }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.hue_hub_ip
+            data:
+              value: "{{ selected[0].ip }}"
+      - variables:
+          address: "{{ states('input_text.hue_hub_ip') }}"
+          saved: >-
+            {{ hubs | selectattr('ip', 'eq', address) | list }}
       - action: input_text.set_value
-        data:
-          value: "{{ selected_hub_ip }}"
-        target:
-          entity_id: input_text.hue_hub_ip
-      - action: input_text.set_value
-        data:
-          value: "{{ selected_hub_user }}"
         target:
           entity_id: input_text.hue_hub_username
-    mode: parallel
+        data:
+          value: >-
+            {% if result.returncode != 0 %}Check registration file
+            {% elif saved %}Saved as {{ saved[0].name }}
+              {%- if saved[0].number is defined %} ({{ saved[0].number }}, {{ 'local' if saved[0].custom else 'Hue' }})
+              {%- endif %}
+            {% elif not address or address in ['unknown', 'unavailable'] %}Enter a bridge IP
+            {% else %}Press the bridge button, then select Register bridge
+            {% endif %}
+    mode: queued
     icon: mdi:hub-outline
 
+  hue_motion_sensor_rename_bridge:
+    alias: 'Hue motion sensor: Save local name'
+    description: Rename the selected saved bridge in this package only.
+    icon: mdi:content-save-edit-outline
+    mode: single
+    sequence:
+      - action: script.hue_motion_sensors_fill_hue_sensor_input_select
+        data:
+          name_edit: >-
+            {{ dict(name=states('input_select.hue_hubs'), ip=states('input_text.hue_hub_ip'),
+                    alias=states('input_text.hue_bridge_display_name')) }}
+
+  hue_motion_sensor_use_bridge_name:
+    alias: 'Hue motion sensor: Use Hue app name'
+    description: Remove the selected bridge's local name and resume following Hue.
+    icon: mdi:restore
+    mode: single
+    sequence:
+      - action: script.hue_motion_sensors_fill_hue_sensor_input_select
+        data:
+          name_edit: >-
+            {{ dict(name=states('input_select.hue_hubs'), ip=states('input_text.hue_hub_ip'),
+                    use_hue=true) }}
 
   hue_motion_sensors_fill_hue_sensor_input_select:
-    alias: 'Hue motion sensor: Fill Hue sensor input selects'
+    alias: 'Hue motion sensor: Refresh sensors and settings'
     sequence:
-    - action: input_select.set_options
-      data:
-        options: "{{ states.binary_sensor | selectattr('attributes.device_class',
-              'defined') | selectattr('attributes.device_class','eq','motion') 
-              | selectattr('state','ne','unavailable')
-              | selectattr('entity_id','in', integration_entities('hue'))
-              | rejectattr('attributes.entity_id', 'defined')
-              | rejectattr('attributes.type', 'defined')
-              | map(attribute='entity_id')
-              | list }}"
-      target:
-        entity_id: input_select.motion_sensor_entities
-      alias: Update motion sensor input select with sensors not having an entity_id attribute (group) or is unavailable
-    - action: input_select.set_options
-      data:
-        options: '{{ (states(''input_text.hue_hubs'') if states(''input_text.hue_hubs'').startswith(''['') else ''[]'') | from_json | map(attribute=''name'') | list }}'
-      target:
-        entity_id: input_select.hue_hubs
-      alias: Update hubs in hue hub input select
-    mode: single
-    icon: mdi:playlist-plus
-
-
-  hue_motion_sensor_write_config_to_sensor:
-    alias: 'Hue motion sensor: Write config to sensor'
-    sequence:
-    - action: shell_command.set_hue_motion_sensor_sensitivity
-      data: {}
-    - action: homeassistant.update_entity
-      data: {}
-      target:
-        entity_id: sensor.hue_motion_sensor_hub_data
-    mode: single
-    icon: mdi:content-save-edit
-
-
-  hue_motion_sensor_register_hub_user:
-    alias: 'Hue motion sensor: Register hub user'
-    sequence:
-    - action: shell_command.hue_hub_register_user
-      data: {}
-      response_variable: cmd_stdout
-      alias: Create hub user using Hue API command from shell
-    - variables:
-        user_created: "{{ (cmd_stdout['stdout'] | from_json).0.success is defined }}"
-        return_string: >- 
-          "{{ (cmd_stdout['stdout'] | from_json).0.success.username 
-               if (user_created) 
-               else (cmd_stdout['stdout'] | from_json).0.error.description
-               | default('ERROR') }}"
-        hub_config: >-
-          {%- set name = "Hue Hub 1" %}
-          {%- set ip = states('input_text.hue_hub_ip') %}
-          {%- set user = return_string %}
-          {%- set read_config = states('input_text.hue_hubs') if states('input_text.hue_hubs').startswith('[') else '[]' %}
-          {%- set hub = namespace(config=[]) %}
-          
-          {%- if user_created %}
-            {%- set hubs_defined = 0 if read_config | length == 0 else read_config | from_json | length %}
-            {%- set read_config = [] if read_config | length == 0 else read_config | from_json  %}
-            {#- Empty input text or empty array = No hubs defined #}
-            {%- if hubs_defined==0 %}
-              {%- set hub.config = [{"name" : name, "ip" : ip, "user" : user }] %}
-            {#- One hub is defined, but it has another ip -> Add new #}
-            {%- elif hubs_defined==1 and read_config.0.ip != ip %}
-              {%- set name = "Hue Hub 2" %}
-              {%- set hub.config = hub.config + [read_config.0] %}
-              {%- set hub.config = hub.config + [{"name" : name, "ip" : ip, "user" : user }] %}
-            {#- One hub is defined, and has the same ip -> update data #}
-            {%- elif hubs_defined==1 and read_config.0.ip == ip %}
-              {%- set hub.config = hub.config + [{"name" : read_config.0.name, "ip" : ip, "user" : user }] %}
-            {#- More than one hub is defined, update  data (as input text limits number of hubs to two due to field size) #}
-            {%- else %}
-              {%- for configured_hub in (read_config) %}
-                {%- if configured_hub.ip==ip %}
-                  {%- set hub.config = hub.config + [{"name" : configured_hub.name,"ip" : configured_hub.ip, "user" : user }] %}
-                {%- else %}
-                  {%- set hub.config = hub.config + [configured_hub] %}
-                {%- endif %}
-              {%- endfor %}
-            {%- endif %}
-          {%- endif %}
-          {{ hub.config }}
-    - if:
-      - condition: template
-        value_template: "{{ states('input_text.hue_hub_username') | length == 0 or
-          states('input_text.hue_hub_username') == 'link button not pressed'}}"
-        alias: username field is empty or contains 'link button not pressed' string
-      then:
-      - action: input_text.set_value
+      - action: shell_command.hue_motion_sensor_refresh_bridge_names
         data:
-          entity_id: input_text.hue_hub_username
-          value: '{{ return_string }}'
-        alias: Set username input text to return_string (username or error msg)
-      alias: Update username field
-    - if:
-      - condition: template
-        value_template: '{{ user_created == true }}'
-        alias: If user was created from shell command line
-      then:
+          name_edit: "{{ name_edit | default(none) }}"
+        response_variable: result
+      - if: "{{ result.returncode != 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Hue Bridge names
+              notification_id: hue_motion_sensor_bridge_names
+              message: "{{ result.stderr or 'Check the Python helper installation.' }}"
+          - stop: Bridge names could not be updated. Check notifications.
+            error: true
+      - variables:
+          refreshed: "{{ result.stdout | from_json }}"
+          hubs: "{{ refreshed.bridges }}"
+          # Resolve against the old labels before replacing the selector options.
+          keep: >-
+            {% if registered_ip is defined %}
+              {{ hubs | selectattr('ip', 'eq', registered_ip) | map(attribute='name') | list }}
+            {% else %}
+              {{ hubs | selectattr('previous_name', 'eq', states('input_select.hue_hubs'))
+                 | map(attribute='name') | list }}
+            {% endif %}
+          sensors: >-
+            {% set hue = integration_entities('hue') %}
+            {% set ns = namespace(ids=[]) %}
+            {% for item in states.binary_sensor if item.entity_id in hue
+               and item.attributes.get('device_class') == 'motion' and has_value(item.entity_id) %}
+              {% set links = device_attr(item.entity_id, 'connections') or [] %}
+              {% if links | selectattr('0', 'eq', 'zigbee') | list | count == 1 %}
+                {% set ns.ids = ns.ids + [item.entity_id] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.ids | sort }}
       - action: input_text.set_value
-        data:
-          value: "{{ hub_config }}"
         target:
           entity_id: input_text.hue_hubs
-        alias: Set hue hubs field to new JSON string from hub_config variable
-      - action: input_select.set_options
         data:
-          options: "{{ (states('input_text.hue_hubs') if states('input_text.hue_hubs').startswith('[') else '[]') | from_json | map(attribute='name') | list }}"
+          value: >-
+            {% set names = hubs | map(attribute='name') | join(', ') %}
+            {{ (hubs | count ~ ' bridges registered') if names | length > 255
+               else (names or 'None registered') }}
+      - action: input_select.set_options
         target:
           entity_id: input_select.hue_hubs
-        alias: Update hubs in hue hub input select
-      alias: Update hub data field if user was created
+        data:
+          options: "{{ hubs | map(attribute='name') | list or ['Undefined'] }}"
+      - if: "{{ keep | count == 1 }}"
+        then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.hue_hubs
+            data:
+              option: "{{ keep[0] }}"
+      - if: "{{ name_edit is defined }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.hue_bridge_display_name
+            data:
+              value: ""
+      - action: script.hue_motion_sensor_set_active_hub_credentials
+        data:
+          recall: true
+      - if: "{{ refreshed.failed > 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Hue Bridge names
+              notification_id: hue_motion_sensor_bridge_names
+              message: >-
+                Could not read {{ refreshed.failed }} bridge name(s). Kept the last
+                known Hue names or numbered labels. Check connectivity and refresh.
+        else:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: hue_motion_sensor_bridge_names
+      - variables:
+          previous: "{{ states('input_select.motion_sensor_entities') }}"
+      - action: input_select.set_options
+        target:
+          entity_id: input_select.motion_sensor_entities
+        data:
+          options: "{{ sensors or ['Undefined'] }}"
+      # A changed selection already triggers the read automation.
+      - if: "{{ previous == states('input_select.motion_sensor_entities') }}"
+        then:
+          - action: script.hue_motion_sensor_refresh_selection
+            data:
+              preserve_edit: "{{ name_edit is defined }}"
+    mode: queued
+    icon: mdi:playlist-plus
+
+  hue_motion_sensor_refresh_selection:
+    alias: 'Hue motion sensor: Refresh selection'
+    mode: queued
+    sequence:
+      - variables:
+          selected: "{{ states('input_select.motion_sensor_entities') }}"
+          previous_level: "{{ states('input_select.hue_motion_sensitivity') }}"
+          pending_edit: >-
+            {{ preserve_edit | default(false)
+               and selected == state_attr('sensor.hue_motion_sensor_hub_data', 'source_entity')
+               and previous_level != state_attr('sensor.hue_motion_sensor_hub_data', 'level') }}
+      - action: input_select.set_options
+        target:
+          entity_id: input_select.hue_motion_sensitivity
+        data:
+          options: ["Unavailable"]
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.hue_motion_sensor_hub_data
+      - variables:
+          sensor: sensor.hue_motion_sensor_hub_data
+          levels: "{{ state_attr(sensor, 'levels') or [] }}"
+          current: "{{ state_attr(sensor, 'level') }}"
+      - condition: template
+        value_template: >-
+          {{ selected == states('input_select.motion_sensor_entities')
+             and selected == state_attr(sensor, 'source_entity')
+             and has_value(sensor) and current in levels }}
+      - action: input_select.set_options
+        target:
+          entity_id: input_select.hue_motion_sensitivity
+        data:
+          options: "{{ levels }}"
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.hue_motion_sensitivity
+        data:
+          option: "{{ previous_level if pending_edit and previous_level in levels else current }}"
+
+  hue_motion_sensor_register_hub_user:
+    alias: 'Hue motion sensor: Register bridge'
+    description: Register the Hue Bridge at the entered IP. The selected motion sensor does not affect registration.
     mode: single
     icon: mdi:account-plus
+    sequence:
+      - variables:
+          address: "{{ states('input_text.hue_hub_ip') }}"
+          # A bridge device has both a Hue UUID and the 16-digit local API bridge ID.
+          candidates: >-
+            {% set hue = integration_entities('hue') %}
+            {% set ns = namespace(rows=[]) %}
+            {% for item in states.binary_sensor if item.entity_id in hue
+               and item.attributes.get('device_class') == 'motion' %}
+              {% set entity = item.entity_id %}
+              {% set entry = config_entry_id(entity) %}
+              {% set parent = device_attr(entity, 'via_device_id') %}
+              {% set ids = (device_attr(parent, 'identifiers') or []) if parent else [] %}
+              {% set bridges = ids | selectattr('0', 'eq', 'hue') | map(attribute='1')
+                 | select('match', '^[0-9a-fA-F]{16}$') | list %}
+              {% set links = device_attr(entity, 'connections') or [] %}
+              {% set macs = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
+              {% if entry and bridges | count == 1 and macs | count == 1 %}
+                {% set ns.rows = ns.rows + [dict(entry=entry, bridge_id=bridges[0], mac=macs[0])] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.rows }}
+      - action: shell_command.hue_hub_register_user
+        data:
+          motion_target: "{{ candidates }}"
+          address: "{{ address }}"
+          renew_hub: "{{ renew_hub | default('') }}"
+        response_variable: result
+      - if: "{{ result.returncode != 0 }}"
+        then:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.hue_hub_username
+            data:
+              value: "{{ result.stderr[:240] or 'Check the Python helper installation.' }}"
+          - action: persistent_notification.create
+            data:
+              title: Hue Bridge registration stopped
+              notification_id: hue_motion_sensor_registration_error
+              message: "{{ result.stderr or 'Check the Python helper installation.' }}"
+          - stop: Hue Bridge registration failed. Check notifications.
+            error: true
+      - variables:
+          registered: "{{ result.stdout | from_json }}"
+      - action: persistent_notification.create
+        data:
+          title: Hue Bridge registration
+          notification_id: hue_motion_sensor_registration_error
+          message: >-
+            {{ registered.name }} {{ 'renewed' if registered.renewed else 'added' }}.
+            Other registrations are unchanged. Select a sensor to check its sensitivity.
+      - action: script.hue_motion_sensors_fill_hue_sensor_input_select
+        data:
+          registered_ip: "{{ address }}"
+
+  hue_motion_sensor_set_sensitivity:
+    alias: 'Hue motion sensor: Set sensitivity'
+    description: Apply a supported level to one sensor without using the dashboard selection.
+    mode: queued
+    fields:
+      entity_id:
+        name: Motion sensor
+        required: true
+        selector:
+          entity:
+            filter:
+              - integration: hue
+                domain: binary_sensor
+                device_class: motion
+      sensitivity:
+        name: Sensitivity
+        required: true
+        selector:
+          select:
+            options: ["very low", "low", "medium", "high", "very high"]
+    sequence:
+      - if: >-
+          {{ entity_id is not string or not entity_id.startswith('binary_sensor.')
+             or entity_id not in integration_entities('hue') or not has_value(entity_id)
+             or state_attr(entity_id, 'device_class') != 'motion' or sensitivity is not string }}
+        then:
+          - stop: Provide an available Hue motion sensor and a sensitivity label.
+            error: true
+      - variables:
+          entity: "{{ entity_id }}"
+          target_data: >-
+            {% set links = device_attr(entity, 'connections') or [] %}
+            {% set addresses = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
+            {{ dict(entity=entity, entry=config_entry_id(entity),
+               mac=addresses[0] if addresses | count == 1 else '') }}
+      - action: shell_command.set_hue_motion_sensor_sensitivity
+        data:
+          motion_target: "{{ target_data }}"
+          level: "{{ sensitivity | trim | lower }}"
+        response_variable: result
+      - if: "{{ result.returncode != 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              title: Hue sensitivity change failed
+              message: "{{ result.stderr or 'Check the Python helper installation.' }}"
+              notification_id: hue_motion_sensor_write_error
+          - stop: Hue sensitivity could not be verified. Check notifications.
+            error: true
+      - if: "{{ entity == states('input_select.motion_sensor_entities') }}"
+        then:
+          - action: script.hue_motion_sensor_refresh_selection
+            data:
+              preserve_edit: true
+
+  hue_motion_sensor_write_config_to_sensor:
+    alias: 'Hue motion sensor: Apply sensitivity'
+    icon: mdi:content-save-edit
+    mode: single
+    sequence:
+      - variables:
+          selected: "{{ states('input_select.motion_sensor_entities') }}"
+          level: "{{ states('input_select.hue_motion_sensitivity') }}"
+      - if: >-
+          {{ not has_value('sensor.hue_motion_sensor_hub_data')
+             or state_attr('sensor.hue_motion_sensor_hub_data', 'source_entity') != selected
+             or level not in (state_attr('sensor.hue_motion_sensor_hub_data', 'levels') or [])
+             or is_state('script.hue_motion_sensor_refresh_selection', 'on') }}
+        then:
+          - stop: Refresh the selected sensor and choose a supported level first.
+            error: true
+      - action: script.hue_motion_sensor_set_sensitivity
+        data:
+          entity_id: "{{ selected }}"
+          sensitivity: "{{ level }}"

@@ -14,7 +14,7 @@ by type, with links to the source files, companion scripts and guides.
 | [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
 | [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
 | [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
-| [Adjust a Hue motion sensor](#adjust-a-hue-motion-sensor) | A Hue Bridge and a Home Assistant installation with Supervisor |
+| [Adjust a Hue motion sensor](#adjust-a-hue-motion-sensor) | A Hue Bridge, a physical motion sensor and the Philips Hue integration |
 | [Track days spent at a location](#track-days-spent-at-a-location) | A person and a zone, such as Work |
 | [Check the pollen forecast in Denmark](#check-the-pollen-forecast-in-denmark) | Your region and the pollen types you care about |
 | [Follow local fire service reports in Denmark](#follow-local-fire-service-reports-in-denmark) | ODIN feeds and the Feedparser integration |
@@ -101,16 +101,23 @@ from the source after copying it. Repeating a copy can create duplicates.
 ## Adjust a Hue motion sensor
 
 If the hallway lights come on too easily, try lowering the motion sensitivity.
-Select a Hue Bridge and a sensor, check the current setting, and change it
-from Home Assistant. You can switch between bridges if you have more than one.
+Keep the sensor paired with its Hue Bridge and adjust it from a Home Assistant
+dashboard or automation. You don't need a separate Zigbee coordinator.
 
-[Check compatibility](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader)
-before installing. The reader needs Python 3.9+ and access to the Supervisor
-Core API socket. Bridge registration and changes require `curl`.
+Version 2.3.3 was tested with two Hue Bridges. The package has no fixed
+bridge limit. You can [give each bridge a local name](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#rename-a-saved-bridge)
+or use the name from the Hue app. Hue Bridge Pro remains untested.
+
+Check the [compatibility matrix](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#compatibility)
+before installing. The Python helper requires Python 3.9+ and saves bridge
+credentials privately under `/config/data/`. Upgrading from 1.x requires
+[registering each bridge again](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#upgrade-and-rollback).
 
 [Follow the Hue setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md)
 to install the [package](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml)
-and [bridge reader](utils/hue-motion-sensor-hub-data.py).
+and [bridge helper](utils/hue-motion-sensor-hub-data.py). After registration,
+run the [read-only compatibility report](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#read-only-compatibility-report)
+to see which sensors and sensitivity ranges the package can read.
 
 ## Track days spent at a location
 
@@ -185,7 +192,7 @@ in both the package and the card.
    | --- | --- |
    | The package’s `.yaml` file | `/config/packages/` |
    | Battery Alert or ODIN `.jinja` template | `/config/custom_templates/` |
-   | Hue or Zone Registration `.py` reader | `/config/utils/` |
+   | Hue or Zone Registration `.py` helper | `/config/utils/` |
    | Zone Registration `.sh` writer | `/config/packages/` |
 
 3. Follow the feature’s guide to set up any required integrations and replace
@@ -312,7 +319,7 @@ for file locations.
 | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) | `/config/custom_templates/` | Select batteries and format alerts |
 | [`odin.jinja`](custom_templates/odin.jinja) | `/config/custom_templates/` | Filter, count and format incident reports |
 | [`set_state.py`](python_scripts/set_state.py) | `/config/python_scripts/` | Temporarily edit states and attributes with `python_script.set_state` |
-| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Read motion sensor settings from a Hue Bridge |
+| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Check compatibility and read or set Hue motion sensitivity |
 | [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) | `/config/packages/` | Write visit records to CSV |
 | [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) | `/config/utils/` | Calculate monthly and yearly totals from CSV |
 | [`Send-LaptopBatteryStatus.ps1`](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) | Windows laptop | Send battery and power readings to Home Assistant |

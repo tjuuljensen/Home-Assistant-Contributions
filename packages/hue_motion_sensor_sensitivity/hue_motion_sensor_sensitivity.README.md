@@ -1,171 +1,369 @@
-# Hue Motion Sensor Sensitivity Package
+# Hue motion sensor sensitivity
+
+Keep the sensor paired with its Hue Bridge. Use the dashboard to check and
+change motion sensitivity, or call a script for a particular sensor from an
+automation. No extra Zigbee coordinator or custom dashboard card is required.
+This changes the sensor setting for everyone using the bridge. It leaves
+daylight thresholds, schedules and motion timeouts alone.
+
+**Upgrading from 1.x?** Read [Upgrade and rollback](#upgrade-and-rollback)
+before restarting. Existing 2.x registrations carry over.
+
+## Compatibility
+
+Version 2.3 removes the two-bridge limit. The hardware checks below cover
+earlier versions. A successful read does not verify that a bridge accepts
+sensitivity changes.
+
+| Device or feature | Evidence so far | Still to verify |
+| --- | --- | --- |
+| Hue Bridge V2 (BSB002, square) | Version 2.1 read three-level and five-level sensors | Registration, read and write with this version |
+| Hue Bridge Pro (BSB003) | Uses HTTPS, as required by the Pro | Community test of registration, read and write |
+| Hue indoor motion sensor (SML001) | Sensitivity readable with version 2.1 | Registration and writes with version 2.2 |
+| Hue indoor motion sensor (SML003) | Sensitivity readable with version 2.1 | Registration and writes with version 2.2 |
+| Hue outdoor motion sensor (SML002) | Untested | Community test of discovery, read and write |
+| Hue outdoor motion sensor (SML004) | Untested | Community test of discovery, read and write |
+| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Uses a Bridge Pro and three or four compatible lights. No separate motion sensor is needed. | Unsupported in 2.3.2 |
+
+### Requirements
+
+- Use Home Assistant's Philips Hue integration and a physical motion sensor
+  with a motion binary sensor, a Hue config entry and a Zigbee connection
+  in the device registry. MotionAware areas, ZHA and Zigbee2MQTT are outside
+  this package's scope.
+- The bridge must provide the local Hue v1 HTTPS API, a `ZLLPresence` resource
+  with the matching Zigbee address, and a `sensitivitymax` of 2 or 4.
+  Registration matches the 16-digit Hue ID from `GET /api/config` to the
+  parent bridge of a motion sensor in Home Assistant.
+  The API version and the bridge hardware generation are separate.
+- Give each bridge a stable private IPv4 address. DHCP reservations are useful.
+  Pair only on a trusted local network.
+- Python 3.9+ must be available as `python3` inside Home Assistant Core.
+  The helper uses the standard library and needs write access to
+  `/config/data/` for registrations and name changes. It needs no Supervisor
+  socket or curl.
+
+To check a sensor in the Home Assistant template editor, replace the example
+entity ID below. The result should be true. The check does not contact the bridge.
+
+```jinja
+{% set entity = 'binary_sensor.hallway_motion' %}
+{% set links = device_attr(entity, 'connections') or [] %}
+{% set parent = device_attr(entity, 'via_device_id') %}
+{% set ids = (device_attr(parent, 'identifiers') or []) if parent else [] %}
+{{ entity in integration_entities('hue') and has_value(entity)
+   and state_attr(entity, 'device_class') == 'motion' and config_entry_id(entity) is not none
+   and ids | selectattr('0', 'eq', 'hue') | map(attribute='1')
+   | select('match', '^[0-9a-fA-F]{16}$') | list | count == 1
+   and links | selectattr('0', 'eq', 'zigbee') | list | count == 1 }}
+```
 
 ## Installation
 
-Install both files in Home Assistant and enable packages in `configuration.yaml`.
+1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
+   in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
+   under the existing `homeassistant:` key if you use that directory layout.
+2. Install both files from the same version.
 
-| Context | Package path |
-| --- | --- |
-| Package | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
-| Required Python reader | `/config/utils/hue-motion-sensor-hub-data.py` |
+   | File | Destination |
+   | --- | --- |
+   | `hue_motion_sensor_sensitivity.yaml` | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
+   | `hue-motion-sensor-hub-data.py` | `/config/utils/hue-motion-sensor-hub-data.py` |
 
-The reader needs Python 3.9+ and the local API socket in a Supervisor-managed
-Core installation. Registration and sensitivity changes require `curl`.
-Check your configuration and restart Home Assistant after initial installation.
+3. Run Home Assistant's configuration check and restart Core.
+4. Add the [dashboard cards](#suggested-lovelace-layout).
+5. Follow the registration steps below. Select a sensor only when you are
+   ready to check or change its sensitivity.
 
-## What This Package Does
+<a id="register-one-or-two-hubs"></a>
 
-`hue_motion_sensor_sensitivity.yaml` lets Home Assistant read and write Hue motion sensor sensitivity directly via the Hue bridge API.
+<a id="register-your-hubs"></a>
 
-The package provides:
+## Register your Hue Bridges
 
-- helper fields for Hue hub IP, username, and multi-hub JSON config
-- sensor selection and sensitivity selection controls
-- command-line polling of current sensor config from the selected Hue hub
-- scripts to register hub user, populate selectors, sync selected hub credentials, and write sensitivity
-- automations to keep selectors and data in sync
+Each bridge must already be in the Philips Hue integration and have at least
+one physical motion sensor that the package can read.
 
-## Main Entities
+1. Enter the first bridge's IP in **Bridge IP** and finish editing the field.
+2. Press the physical button on that bridge, then run **Register bridge**.
+3. Check the Home Assistant notification and **Registered bridges** for
+   the name reported by Hue, or **Hue Bridge 1** if unavailable.
+4. Repeat for each additional bridge. Change only **Bridge IP**, press the button
+   on that bridge and run **Register bridge**. Each bridge gets a permanent
+   number for renewal. Existing bridges keep their numbers and keys. The
+   package has no fixed bridge count limit.
+5. On the daily card, select a sensor from each bridge and check the displayed
+   bridge and level. To change it, choose a level and press **Apply sensitivity**.
+   Confirm the setting in the Hue app. Apply the original level to undo it.
 
-Helpers:
+**Saved bridges** lists every registered bridge. Selecting one recalls its IP.
+**Registered bridges** shows the names until the list exceeds the 255-character
+helper limit, then shows the count. The full selector stays available.
 
-- `input_text.hue_hub_ip`
-- `input_text.hue_hub_username`
-- `input_text.hue_hubs`
-- `input_select.hue_hubs`
-- `input_select.motion_sensor_entities`
-- `input_select.hue_motion_sensitivity`
+The IP is a setup field. Typing in it cannot change the saved address or key.
+The helper checks the bridge ID before pairing. It verifies a matching motion
+sensor on that bridge before saving. An existing bridge, ambiguous match or
+failed verification leaves the saved registrations unchanged. Check the
+notification for the reason. A failed verification after the button press
+can leave a new application user on the bridge.
 
-Sensors:
+On version 2.1 and earlier 2.x releases, select a motion sensor belonging to
+the new bridge **before** entering its IP. If the second bridge did not appear,
+run the report below to check existing registrations. Keep the saved file.
 
-- `sensor.hue_motion_sensor_hub_data`
-- `sensor.hue_motion_sensor_device_name` (`unique_id: hue_motion_sensor_device_name`)
-- `sensor.hue_motion_sensitivity_index` (`unique_id: hue_motion_sensitivity_index`)
+## Rename a saved bridge
 
-Scripts:
+Existing 2.x registrations pick up their Hue app names at startup. After a
+rename in Hue, run **Refresh sensors and settings** on the sensitivity card
+to pick up the change immediately. The selector and the sensor's **Bridge**
+row use the same display names.
 
-- `script.hue_motion_sensor_register_hub_user`
-- `script.hue_motion_sensor_set_active_hub_credentials`
-- `script.hue_motion_sensors_fill_hue_sensor_input_select`
-- `script.hue_motion_sensor_write_config_to_sensor`
+To give a bridge a different name in this package, follow these steps.
 
-Automations:
+1. Choose it under **Saved bridges** and check the recalled **Bridge IP**.
+   Leave the IP unchanged. If you edited the address, run
+   **Refresh sensors and settings** to recall the saved IP.
+2. Enter a unique **New local name** (up to 64 characters), finish editing
+   and press **Save local name**. For example, use `Downstairs`. The selection
+   stays on that bridge. Changing the selection clears any unfinished name.
+3. To follow future Hue changes again, select the bridge and press
+   **Use Hue app name**. This removes its local name and reads Hue again.
+   Saving an empty field never clears a name.
 
-- `automation.hue_motion_sensor_multihub_fetch_data_when_input_selects_change`
-- `automation.hue_motion_sensor_fill_input_selects_with_data`
-- `automation.hue_motion_sensor_refresh_data_when_selected_sensor_changes`
+Neither action requires the link button or **Register bridge**. These changes
+only affect this package. The Hue app, integration, IP, access key, certificate
+and sensor settings stay unchanged. Local names survive refresh, restart and
+renewal. **Setup status** shows the permanent number and name source when a
+display name is active.
 
-## Core Flow
+If Hue is unreachable, refresh keeps the last known Hue name. Missing or
+ambiguous names fall back to **Hue Bridge 1**, **Hue Bridge 2** and so on.
+A local name takes priority over a conflicting Hue name. Use the IP to tell
+identical Hue names apart.
 
-1. Set `input_text.hue_hub_ip`.
-2. Press the physical Hue bridge button.
-3. Run `script.hue_motion_sensor_register_hub_user`.
-4. Run `script.hue_motion_sensors_fill_hue_sensor_input_select`.
-5. Select sensor in `input_select.motion_sensor_entities`.
-6. Select level in `input_select.hue_motion_sensitivity`.
-7. Run `script.hue_motion_sensor_write_config_to_sensor`.
+Version 2.3.3 accepts both numbered spellings for the same registration.
+For example, select **Hue Bridge 2**, enter `Hue Hub 2` under **New local name**
+and press **Save local name**. The number stays 2 for renewal. A different
+number is rejected for a local name and ignored when reported by Hue.
 
-## Known Constraints
+## Read-only compatibility report
 
-- Multi-hub storage is limited by `input_text` size and practical JSON length.
-- Selector logic is now restricted to entities from the Hue integration to avoid non-Hue presence sensors.
-- The reader matches exact device names. Give each sensor a distinct name on its bridge.
+After registration, run `shell_command.hue_motion_sensor_diagnose` in
+Home Assistant's **Developer tools > Actions** with no parameters. The JSON
+report is in `stdout`. Alternatively, run this command in an environment
+where `/config` points to your Home Assistant configuration.
 
-## Hub Data Reader
+```sh
+python3 /config/utils/hue-motion-sensor-hub-data.py --diagnose
+```
 
-The package passes the selected device name to the reader using
-[`base64_encode`](https://www.home-assistant.io/template-functions/base64_encode/).
-This preserves quotes, Unicode and shell metacharacters as literal data.
+The check uses the saved certificate fingerprint and makes only HTTPS GET
+requests to the Hue v1 configuration and sensor endpoints. It never pairs
+a bridge, writes files or changes sensitivity. If registration did not
+complete, use the template check above and report the registration error
+separately. The diagnostic can only check bridges already saved by this package.
 
-The reader gets the current `input_text.hue_hub_ip` and
-`input_text.hue_hub_username` through the Unix socket specified by Core's
-`SUPERVISOR_CORE_API_SOCKET` environment variable. It uses two read-only
-`GET /api/states/<entity_id>` requests. The protected socket already provides
-authentication; no new token, credential file, helper, or restore-state snapshot
-is needed. Credentials stay out of command arguments and diagnostics.
-For details, see the
-[Core 2026.10 socket setup](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/components/http/__init__.py)
-and [socket authentication](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/components/http/auth.py).
+- Each bridge has a separate result, in registration order. Check the bridge
+  model, firmware, API version, HTTPS and authentication status first.
+- Compare `sensitivity_readable` with `motion_sensors`. The report counts
+  physical motion resources by model and lists ranges that passed the checks.
+  `0-2` means three levels and `0-4` means five. The check cannot verify
+  the mapping to a particular Home Assistant entity.
+- `issues` counts offline sensors, missing configuration, unsupported or
+  incomplete ranges, invalid identifiers and duplicate addresses. Each
+  affected resource counts once. An empty sensor list means no physical
+  motion resources were found.
+- Exit code 0 means the bridge queries completed, even when individual
+  sensors have issues. Exit code 1 means a registration or bridge query
+  failed. Other saved bridges are still checked. Writes are always untested.
 
-The bridge request remains `GET https://<bridge>/api/<username>/sensors/` with
-the existing self-signed certificate compatibility of `curl --insecure`.
-Redirects are not followed, matching the previous curl command. Only this bridge
-connection disables certificate verification. Full device data is merged with
-`device_id`, `sensitivity`, `sensitivitymax`, and `on`; absent config fields remain
-JSON null. The sensor's existing state template and attribute list are unchanged.
+**Sharing results:** Share only the diagnostic JSON after reviewing it.
+It omits keys, fingerprints, network addresses, names and unique device
+identifiers. The models, versions and sensor counts are visible. Never
+share `--list`, `--read`, the registration file or a complete automation trace.
+If you also tested a change, report whether the Hue app showed the new level
+and whether you restored the original one.
 
-| Input or trigger | Preserved behavior |
-| --- | --- |
-| Exact device-name match | Compact JSON, including nested config/state and existing attributes |
-| No match, Hue API error list, empty response, bridge transport failure | Empty stdout, exit zero, matching the former pipeline without pipefail |
-| Invalid JSON or malformed sensor data | Nonzero exit without a successful payload; sanitized diagnostic |
-| Duplicate device names | Multiple JSON lines, retaining the previous ambiguous output rather than choosing a device |
-| Startup, selection, hub discovery, sensitivity write | Existing refresh actions and helper behavior |
-| Availability and scheduled polling | Existing availability template and 30-day scan interval |
+## Suggested Lovelace layout
 
-Local helper/API failures exit nonzero without exposing response bodies. Each
-local read has a 2-second timeout and the bridge has a 10-second timeout. The
-unchanged 15-second Command line timeout still bounds the entire process.
-Home Assistant remains responsible
-for its sensor state and attribute handling on empty/failed output.
-
-After upgrading, reload Command line or restart Core. Refresh
-`sensor.hue_motion_sensor_hub_data` and check its device ID, `sensitivity`
-and `sensitivitymax` against the selected sensor. If you have multiple
-bridges, repeat the check after switching bridges. If the reader reports a
-local API error, check that Core exposes `SUPERVISOR_CORE_API_SOCKET`.
-
-## Suggested Lovelace Layout
+Use **Hue Bridge setup** to register or rename a bridge and recall a
+saved IP. You can remove the card after setup. The selected motion sensor only affects the
+sensitivity card.
 
 ```yaml
-type: vertical-stack
-cards:
-  - type: entities
-    title: Hue Motion - Hub Config
-    show_header_toggle: false
-    entities:
-      - entity: input_select.hue_hubs
-      - entity: input_text.hue_hub_ip
-      - entity: input_text.hue_hub_username
-      - entity: input_text.hue_hubs
-      - type: divider
-      - entity: script.hue_motion_sensor_register_hub_user
-        name: Register Hub User
-      - entity: script.hue_motion_sensor_set_active_hub_credentials
-        name: Sync Selected Hub Credentials
-  - type: entities
-    title: Hue Motion - Sensitivity
-    show_header_toggle: false
-    entities:
-      - entity: input_select.motion_sensor_entities
-      - entity: input_select.hue_motion_sensitivity
-      - entity: sensor.hue_motion_sensor_device_name
-        name: Selected Device Name
-      - type: custom:multiple-entity-row
-        entity: sensor.hue_motion_sensor_hub_data
-        name: Configured sensitivity
-        show_state: false
-        entities:
-          - attribute: sensitivity
-            name: Sens.
-          - attribute: sensitivitymax
-            name: S.Max
-          - attribute: device_id
-            name: ID
-      - type: divider
-      - entity: script.hue_motion_sensor_write_config_to_sensor
-        name: Write Sensitivity To Sensor
-  - type: entities
-    title: Hue Motion - Script Control
-    show_header_toggle: false
-    entities:
-      - entity: script.hue_motion_sensors_fill_hue_sensor_input_select
-        name: Refresh Motion Sensor And Hub Lists
-      - entity: automation.hue_motion_sensor_fill_input_selects_with_data
-        name: Fill input selects with data
-      - entity: automation.hue_motion_sensor_refresh_data_when_selected_sensor_changes
-        name: Refresh data when selected sensor changes
-      - entity: >-
-          automation.hue_motion_sensor_multihub_fetch_data_when_input_selects_change
-        name: Multihub fetch data when input select changes
+type: entities
+title: Hue Bridge setup
+show_header_toggle: false
+entities:
+  - entity: input_select.hue_hubs
+    name: Saved bridges
+  - entity: input_text.hue_hub_ip
+    name: Bridge IP
+  - entity: script.hue_motion_sensor_register_hub_user
+    name: Register bridge
+  - entity: input_text.hue_bridge_display_name
+    name: New local name
+  - entity: script.hue_motion_sensor_rename_bridge
+    name: Save local name
+  - entity: script.hue_motion_sensor_use_bridge_name
+    name: Use Hue app name
+  - type: simple-entity
+    entity: input_text.hue_hub_username
+    name: Setup status
+  - type: simple-entity
+    entity: input_text.hue_hubs
+    name: Registered bridges
 ```
+
+Keep this card for daily use. Selecting a sensor reads its current level.
+Choosing a level alone does not write it. Refresh after changing a setting in
+the Hue app or if sensors were unavailable at startup.
+
+```yaml
+type: entities
+title: Hue motion sensitivity
+show_header_toggle: false
+entities:
+  - entity: input_select.motion_sensor_entities
+    name: Motion sensor
+  - entity: sensor.hue_motion_sensor_device_name
+    name: Device
+  - type: attribute
+    entity: sensor.hue_motion_sensor_hub_data
+    attribute: hub
+    name: Bridge
+  - type: attribute
+    entity: sensor.hue_motion_sensor_hub_data
+    attribute: level
+    name: Configured sensitivity
+  - entity: input_select.hue_motion_sensitivity
+    name: New sensitivity
+  - entity: script.hue_motion_sensor_write_config_to_sensor
+    name: Apply sensitivity
+  - entity: script.hue_motion_sensors_fill_hue_sensor_input_select
+    name: Refresh sensors and settings
+```
+
+## Automation example
+
+Replace `binary_sensor.hallway_motion` with your entity ID. This example sets
+a lower sensitivity at 07:00 and a higher one at 22:00. It changes the actual
+sensor until the next write, even if Home Assistant stops. It does not replay
+a missed time after a restart.
+
+```yaml
+alias: Hallway motion sensitivity by time of day
+id: hue_hallway_motion_sensitivity_schedule
+triggers:
+  - trigger: time
+    at: "07:00:00"
+    id: day
+  - trigger: time
+    at: "22:00:00"
+    id: night
+actions:
+  - action: script.hue_motion_sensor_set_sensitivity
+    data:
+      entity_id: binary_sensor.hallway_motion
+      sensitivity: "{{ 'low' if trigger.id == 'day' else 'high' }}"
+mode: queued
+```
+
+The script accepts `low`, `medium` and `high` for all supported models.
+Five-level models also accept `very low` and `very high`. Each call specifies
+one entity and one level. An automation preserves a pending dashboard level
+when it is still supported. A manual refresh discards unsaved edits.
+Writes run in order, even when two automations
+target different bridges. A request for the current level skips the write.
+
+<a id="hub-data-reader"></a>
+
+## Bridge data reader
+
+The helper finds the bridge by the entity's Hue configuration entry, then
+matches the motion resource by Zigbee address. Names can change or repeat.
+The dashboard sensor keeps its bridge-local numeric ID as its state and
+reports the selected entity, bridge label, current level, supported levels,
+model, firmware, configuration and motion state as attributes.
+
+Reads run at startup, on selection, on refresh and after a successful write
+to the displayed sensor. The background interval is 30 days. A failed read
+shows an unknown ID and a diagnostic in the `error` attribute. Check that the
+sensor is available, the bridge is registered and the certificate has not
+changed. The helper requires one matching sensor and checks the range before
+writing. It checks both the bridge response and a fresh read. If verification
+fails, check notifications and refresh before retrying. The bridge may have
+applied a change even if the response was lost.
+
+### Credentials and recovery
+
+Registration trusts the certificate on the first connection. Verify the IP
+before pairing. The helper checks the saved certificate fingerprint before
+sending the key on subsequent connections.
+
+**Renewing a saved bridge** is a separate operation. Use it only after confirming
+a changed IP, a new certificate or a revoked key on the same physical bridge.
+Select the saved bridge first. Note its permanent number in **Setup status**
+before editing **Bridge IP**. Enter the verified IP and press the bridge
+button. In **Developer tools > Actions**, use YAML mode. Replace
+`Hue Bridge 1` with the permanent label, for example `Hue Bridge 12`.
+The renewal field always uses the numbered label, even with a local name.
+
+```yaml
+action: script.hue_motion_sensor_register_hub_user
+data:
+  renew_hub: Hue Bridge 1
+```
+
+The entered IP must identify the named bridge. A successful renewal replaces
+only that bridge's saved address and key. Check the registrations with the report.
+
+The unencrypted file `/config/data/hue-motion-sensitivity.json` contains
+bridge keys. The helper creates it with owner-only permissions on Linux.
+Protect the file and backups. Never publish them or place the file in
+`www`. If you remove and recreate a Hue integration entry, its identifier
+can change. Back up the private file and register again with a fresh file
+if the old entry prevents pairing. Repeat for every bridge in that case.
+
+## Upgrade and rollback
+
+From 2.3.2, update the helper and package together. Only the Python helper's
+behavior changed. The existing dashboard controls work without a restart.
+Before rolling back to 2.3.2, choose **Use Hue app name** for any numbered
+local names. Its helper rejects files containing those local names.
+
+For an upgrade from an earlier version, back up the private file, replace the package and helper
+together, check configuration and restart Core. Add the three name controls
+from the setup card above. No new registration is needed. The first refresh
+caches Hue names in the existing private file. Review any automations that
+compare bridge names as text. Entity IDs and numbered renewal labels stay
+the same. To return to 2.3.0 or 2.3.1, restore both older files, remove the
+three name controls and restart. Those versions ignore the optional name
+fields.
+
+When upgrading from 2.0 through 2.2, back up the private registration file
+before adding more bridges. Replace the YAML and Python files together, check
+configuration and restart Core. Existing registrations carry over. Add the
+**Saved bridges** row from the setup card if your dashboard lacks it.
+
+Versions through 2.2 reject a file with bridge numbers above 2. To roll back,
+restore both previous files and the matching registration backup, check
+configuration and restart. Keep the newer file private for a later upgrade.
+
+For a 1.x upgrade, follow these steps.
+
+1. Record your original sensitivity levels and back up the old package,
+   helper and Home Assistant configuration privately. Pause automations
+   that use the old selectors during the upgrade.
+2. Replace both files, check the configuration, restart and pair each bridge.
+   Existing entity IDs remain. The old username helper now shows registration
+   status. The bridge list helper shows names or a count. Old API keys are not
+   imported. Update any custom logic reading those helpers or invoking shell
+   commands directly to use the script above.
+3. Test one sensor at a time. Check that the other sensors stay unchanged.
+   Verify the original levels can be restored before resuming automations.
+   Remove obsolete bridge access when rollback is no longer needed. Old
+   credentials may remain in history, traces or backups.
+4. To roll back, restore the previous matching package and helper together,
+   check configuration, restart and re-register old bridge access if needed.
+   Restoring files does not undo a change already made on a bridge.
