@@ -120,10 +120,11 @@ Enable packages with the [configuration.yaml example](#installation--usage). Com
 | Origin in this repo | Destination in your setup | Purpose | Configuration / example |
 | --- | --- | --- | --- |
 | [hue_motion_sensor_sensitivity.yaml](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | `/config/packages/hue_motion_sensor_sensitivity.yaml` | Adjust Hue motion sensitivity and switch between bridges | [Download YAML](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) · [Setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) |
+| [hue-motion-sensor-hub-data.py](utils/hue-motion-sensor-hub-data.py) | `/config/utils/hue-motion-sensor-hub-data.py` | Read the selected sensor's bridge data | [Download reader](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/utils/hue-motion-sensor-hub-data.py) |
 
 Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
 
-The hub data sensor needs Python 3.9+ and the Supervisor Core API socket.
+Install both files. The hub data sensor needs Python 3.9+ and the Supervisor Core API socket.
 Bridge registration and sensitivity changes use `curl`. See the
 [reader requirements](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader)
 before installing.
@@ -241,8 +242,9 @@ Integration-owned attributes may return on the next integration update.
 
 ## Command-line utilities
 
-These programs belong in `utils/` and run in your own Python environment. They
-are not loaded by the Home Assistant `python_script` integration.
+Run the maintenance tools in your own Python environment. Home Assistant
+invokes the Hue and Zone Registration readers through the Command line
+integration. Keep both readers in `/config/utils/`.
 
 | Origin in this repo | Destination in your setup | Purpose and requirements | Configuration / example |
 | --- | --- | --- | --- |
@@ -250,9 +252,10 @@ are not loaded by the Home Assistant `python_script` integration.
 | [hass-backup-unpack.py](utils/hass-backup-unpack.py) | Local checkout or scripts folder | List/extract backup archives; Python 3.10+, `securetar` for extraction | No HA YAML; [CLI examples in header](utils/hass-backup-unpack.py) |
 | [find-unused-sensors.py](utils/find-unused-sensors.py) | Local checkout or scripts folder | Find sensor definitions lacking static references; Python 3.10+ and PyYAML | No HA YAML; [CLI options in header](utils/find-unused-sensors.py) |
 | [ha-include-check.py](utils/ha-include-check.py) | Local checkout, or `/config/utils/ha-include-check.py` for a HA shell | Detect missing include targets and report unreferenced files; Python 3.6+, standard library | No HA YAML; [examples and limitations below](#check-include-references-before-maintenance) |
+| [hue-motion-sensor-hub-data.py](utils/hue-motion-sensor-hub-data.py) | `/config/utils/hue-motion-sensor-hub-data.py` | Read Hue sensitivity and device attributes using Python 3.9+ in Supervisor-managed Core | [Hub data reader setup](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader) |
 | [zone-registration-statistics.py](utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` | Read a Zone Registration CSV and print monthly and yearly totals as JSON using Python 3.9+ | `python utils/zone-registration-statistics.py --file visits.csv` |
 
-The utilities run from a terminal on Windows or Linux. Install PyYAML in your
+The maintenance tools run from a terminal on Windows or Linux. Install PyYAML in your
 chosen Python environment (`python -m pip install PyYAML`); install `securetar`
 only when extracting backups (`python -m pip install securetar`). From this
 repository root, start with:

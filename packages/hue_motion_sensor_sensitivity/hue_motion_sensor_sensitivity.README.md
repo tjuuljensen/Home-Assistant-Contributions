@@ -1,12 +1,17 @@
 # Hue Motion Sensor Sensitivity Package
 
-Active
+## Installation
 
-Path references in this document:
+Install both files in Home Assistant and enable packages in `configuration.yaml`.
 
 | Context | Package path |
 | --- | --- |
-| Home Assistant runtime | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
+| Package | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
+| Required Python reader | `/config/utils/hue-motion-sensor-hub-data.py` |
+
+The reader needs Python 3.9+ and the local API socket in a Supervisor-managed
+Core installation. Registration and sensitivity changes require `curl`.
+Check your configuration and restart Home Assistant after initial installation.
 
 ## What This Package Does
 
@@ -64,19 +69,13 @@ Automations:
 
 - Multi-hub storage is limited by `input_text` size and practical JSON length.
 - Selector logic is now restricted to entities from the Hue integration to avoid non-Hue presence sensors.
-- Python 3 and the local Supervisor Core API Unix socket are required for the
-  command-line reader. `curl` is still required by the unchanged write and
-  registration shell commands.
+- The reader matches exact device names. Give each sensor a distinct name on its bridge.
 
 ## Hub Data Reader
 
-Deploy `/config/utils/hue-motion-sensor-hub-data.py` with the package. The
-standard-library reader replaces only the templated `curl | jq` sensor command,
-so it does not depend on shell parsing or bypass Command line's secure argument
-execution. The non-secret device name uses
-[`base64_encode`](https://www.home-assistant.io/template-functions/base64_encode/) to preserve quotes,
-Unicode, and shell metacharacters as literal data. The template also lets Core
-clear this sensor's repair on the next update.
+The package passes the selected device name to the reader using
+[`base64_encode`](https://www.home-assistant.io/template-functions/base64_encode/).
+This preserves quotes, Unicode and shell metacharacters as literal data.
 
 The reader gets the current `input_text.hue_hub_ip` and
 `input_text.hue_hub_username` through the Unix socket specified by Core's
@@ -84,9 +83,7 @@ The reader gets the current `input_text.hue_hub_ip` and
 `GET /api/states/<entity_id>` requests. The protected socket already provides
 authentication; no new token, credential file, helper, or restore-state snapshot
 is needed. Credentials stay out of command arguments and diagnostics.
-This requires a Supervisor-managed Core runtime with its API socket. We cannot
-verify statically whether the socket is available on this installation. The
-mechanism is present in
+For details, see the
 [Core 2026.10 socket setup](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/components/http/__init__.py)
 and [socket authentication](https://github.com/home-assistant/core/blob/2026.10.0/homeassistant/components/http/auth.py).
 
@@ -112,21 +109,11 @@ unchanged 15-second Command line timeout still bounds the entire process.
 Home Assistant remains responsible
 for its sensor state and attribute handling on empty/failed output.
 
-Windows validation uses mocked transports:
-
-```powershell
-python -m unittest discover -s utils/tests -p test_hue_motion_sensor_hub_data.py
-python utils/hue-motion-sensor-hub-data.py --help
-python utils/hue-motion-sensor-hub-data.py --version
-```
-
-After an authorized deployment, reload Command line or restart Core, then refresh
-`sensor.hue_motion_sensor_hub_data`. Verify the live socket is available in the
-Core container, the selected device ID and attributes are correct, both hub
-selections still work, and the repair clears after the update. Do not infer
-current repair status from saved repair records. We cannot verify statically
-the live network/API behavior. Rollback restores the previous package command; it
-requires `curl` and `jq` and restores the pending 2027.4 incompatibility.
+After upgrading, reload Command line or restart Core. Refresh
+`sensor.hue_motion_sensor_hub_data` and check its device ID, `sensitivity`
+and `sensitivitymax` against the selected sensor. If you have multiple
+bridges, repeat the check after switching bridges. If the reader reports a
+local API error, check that Core exposes `SUPERVISOR_CORE_API_SOCKET`.
 
 ## Suggested Lovelace Layout
 
@@ -172,7 +159,7 @@ cards:
     title: Hue Motion - Script Control
     show_header_toggle: false
     entities:
-      - entity: script.hue_motion_sensors_fill_hue_sensor_input_select_2
+      - entity: script.hue_motion_sensors_fill_hue_sensor_input_select
         name: Refresh Motion Sensor And Hub Lists
       - entity: automation.hue_motion_sensor_fill_input_selects_with_data
         name: Fill input selects with data
