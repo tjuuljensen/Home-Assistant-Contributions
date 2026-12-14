@@ -1,360 +1,359 @@
 # Home Assistant Contributions
 
-A collection of my [Home Assistant](https://www.home-assistant.io/) packages,
-blueprints, custom Jinja templates, dashboard examples, and scripts. These
-resources simplify configuration and maintenance tasks.
+These are tools I built for [Home Assistant](https://www.home-assistant.io/)
+to help with everyday tasks, from keeping a wall tablet charged to tracking
+days at the office. Pick a task below and install just the files you need.
 
-## Table of Contents
+**Looking for a specific file?** Browse the [component index](#component-index)
+by type, with links to the source files, companion scripts and guides.
 
-- [Repository layout](#repository-layout)
-- [Blueprints](#blueprints)
-- [Packages](#packages)
-- [Custom templates and dashboards](#custom-templates-and-dashboards)
-- [Home Assistant Python scripts](#home-assistant-python-scripts)
-- [Command-line utilities](#command-line-utilities)
-- [Installation & Usage](#installation--usage)
-- [Contributing](#contributing)
-- [License](#license)
+## What would you like to do?
 
-## Repository layout
-
-| Location | Components and where they run |
+| I want to… | What I’ll need |
 | --- | --- |
-| [`blueprints/`](blueprints/) | Importable Home Assistant automation/script blueprints; laptop battery reporters and their Linux trigger guide live beside the charge-control blueprints. |
-| [`packages/`](packages/) | Home Assistant YAML packages and setup guides. Check each guide for required scripts, templates and integrations. |
-| [`custom_templates/`](custom_templates/) | Reusable Jinja macros loaded by Home Assistant from `/config/custom_templates/`. |
-| [`python_scripts/`](python_scripts/) | Scripts executed inside Home Assistant by the `python_script` integration, using its restricted runtime. |
-| [`utils/`](utils/) | Python maintenance tools and command-line helpers that packages run inside Home Assistant. |
-| [Issue templates](.github/ISSUE_TEMPLATE/) | [Bug reports](.github/ISSUE_TEMPLATE/bug_report.md) and [feature requests](.github/ISSUE_TEMPLATE/feature_request.md). |
-| [`.gitignore`](.gitignore), [LICENSE](LICENSE) | File exclusions and MIT license. |
+| [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
+| [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
+| [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
+| [Adjust a Hue motion sensor](#adjust-a-hue-motion-sensor) | A Hue Bridge and a Home Assistant installation with Supervisor |
+| [Track days spent at a location](#track-days-spent-at-a-location) | A person and a zone, such as Work |
+| [Check the pollen forecast in Denmark](#check-the-pollen-forecast-in-denmark) | Your region and the pollen types you care about |
+| [Follow local fire service reports in Denmark](#follow-local-fire-service-reports-in-denmark) | ODIN feeds and the Feedparser integration |
+| [Check configuration files or unpack a backup](#maintain-your-home-assistant-setup) | Python on your computer |
 
-Put a Python file in `python_scripts/` only when it is intended to be called as
-`python_script.<name>` inside Home Assistant. Put ordinary Python CLI tools with
-imports, filesystem access, or third-party dependencies in `utils/`. Shell and
-PowerShell companions needed by a particular component stay beside it.
+**New to Home Assistant?** There are two ways to get started with these automations.
 
-## Blueprints
+- **Import a blueprint** with one of the buttons below. Create an automation
+  for charging or a script for to-do lists, select the blueprint, fill in
+  the form and save.
+- **[Install a package](#install-a-package)** to add a feature such as pollen
+  forecasts. You’ll copy a configuration file and any supporting files into
+  your Home Assistant folder.
 
-**Blueprints** streamline automation and script creation in Home Assistant, making them easy to reuse and share.
+<details>
+<summary>Import a blueprint without the button</summary>
 
-### Blueprint: Device Charge Control (Always-On)
+Open the blueprint’s YAML link and copy its raw file URL. In Home Assistant,
+go to **Settings → Automations & scenes → Blueprints → Import blueprint**
+and paste the URL.
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [device_charger_control_always_on.yaml](blueprints/device_charge_control/device_charger_control_always_on.yaml) | `/config/blueprints/automation/tjuuljensen/device_charger_control_always_on.yaml` or import button | Required charging automation blueprint | [Inputs and blueprint YAML](blueprints/device_charge_control/device_charger_control_always_on.yaml); select entities in the blueprint UI |
-| [Windows reporter](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) | A scripts folder on the Windows laptop | Optional laptop battery/power sensor reporter | [Parameters and invocation examples in header](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) |
-| [Linux reporter](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh) | A scripts folder on the Linux laptop | Optional laptop battery/power sensor reporter | [Script header](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh); [cron/udev setup](blueprints/device_charge_control/scripts/linux_trigger_configuration.md) |
+</details>
 
-> **Focus**: This blueprint automates battery charging for devices that remain continuously plugged in, helping prevent both overcharging and deep discharge. It’s particularly useful for cameras, tablets, or laptops that never truly unplug from power.
+## Control when a device charges
 
-- **Usage**: Set battery level thresholds so charging starts when the battery falls below a minimum level and stops when it reaches a maximum level, prolonging battery life.
-- **Helpers**:
-  - [Powershell script](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) to send power information from your Windows computer to Home Assistant
-  - [Bash script](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/device_charge_control/scripts/send_laptop_battery_status.sh) to send power information from your Linux computer to Home Assistant
-- **Installation**: Click the button below to import it directly into your Home Assistant.
+Choose when Home Assistant switches the charger on and off. For example, set
+the lower limit to **20%** and the upper limit to **80%**. When the battery
+drops to 20%, charging starts. At 80%, it stops.
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint file.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/blob/main/blueprints/device_charge_control/device_charger_control_always_on.yaml)
+### The device stays plugged in
 
-For Linux scheduling and power events, see the [trigger setup guide](blueprints/device_charge_control/scripts/linux_trigger_configuration.md).
+For a wall-mounted tablet or a camera that stays on the same charger, select
+the battery sensor and the switch that powers the charger.
 
-### Blueprint: Device Charge Control (Plugged In/Out)
+[![Import the always-on charging automation into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/blob/main/blueprints/device_charge_control/device_charger_control_always_on.yaml)
+[View the always-on blueprint](blueprints/device_charge_control/device_charger_control_always_on.yaml)
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [device_charger_control_plugged_in_and_out.yaml](blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml) | `/config/blueprints/automation/tjuuljensen/device_charger_control_plugged_in_and_out.yaml` or import button | Required charging automation blueprint | [Inputs and blueprint YAML](blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml); select entities in the blueprint UI |
-| [Windows reporter](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) | A scripts folder on the Windows laptop | Optional laptop battery/power sensor reporter | [Parameters and invocation examples in header](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) |
-| [Linux reporter](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh) | A scripts folder on the Linux laptop | Optional laptop battery/power sensor reporter | [Script header](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh); [cron/udev setup](blueprints/device_charge_control/scripts/linux_trigger_configuration.md) |
+### You take the device with you
 
-> **Focus**: This blueprint automates battery charging for devices that regularly get plugged in and unplugged, such as phones or laptops. It helps maintain battery health by starting and stopping the charge based on customizable thresholds.
+For a laptop you undock or a phone you take to work, also select a **device
+tracker**. The automation can turn the plug on when the device comes back
+online and give a low battery a little more charging time when it goes offline.
 
-- **Usage**: Ideal for devices you only connect when needed—automatically toggles power when battery levels fall below or rise above your set limits. It also handles scenarios where the device goes offline or comes back online, ensuring a safer, more efficient charge cycle.
-- **Helpers**:
-  - [Powershell script](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) to send power information from your Windows computer to Home Assistant
-  - [Bash script](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/device_charge_control/scripts/send_laptop_battery_status.sh) to send power information from your Linux computer to Home Assistant
-- **Installation**: Click the button below to import it directly into your Home Assistant.
+[![Import the portable device charging automation into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml)
+[View the portable device blueprint](blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml)
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint file.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml)
+**Missing your laptop’s battery level?** Run the [Windows PowerShell script](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1)
+or the [Linux script](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh)
+on the laptop to send readings to Home Assistant. The [Linux setup guide](blueprints/device_charge_control/scripts/linux_trigger_configuration.md)
+shows how to send updates on a schedule or when power changes.
 
+## See which batteries need replacing
 
-### Blueprint: Copy/Move To-Do List
+Battery Alert finds your battery sensors automatically. Choose a warning level
+and a time of day to get one message listing the devices that need attention.
+You can include sensors that have stopped reporting, skip individual devices,
+or keep a notice in Home Assistant until the problem clears.
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [copy_move_todo_list.yaml](blueprints/copy_move_todo_list/copy_move_todo_list.yaml) | `/config/blueprints/script/tjuuljensen/copy_move_todo_list.yaml` or import button | Required script blueprint for transferring tasks | [Inputs and blueprint YAML](blueprints/copy_move_todo_list/copy_move_todo_list.yaml); select lists in the blueprint UI |
+[Set up Battery Alert](packages/battery_alert/battery_alert.README.md)
+with the [package](packages/battery_alert/battery_alert.yaml) and its
+[notification template](custom_templates/battery_alert.jinja). The guide also
+includes a [dashboard example](packages/battery_alert/battery_alert.README.md#recommended-dashboard-card).
 
-> **Focus**: Quickly transfer tasks from one Home Assistant to-do list to another with optional filtering and an easy “move” feature that removes items from the source after copying.
+## Copy or move to-do items
 
-- **Usage**: Ideal for tidying up tasks, merging project lists, or splitting large lists into smaller ones. It saves time and helps maintain clean, organized to-do lists without manual copying or deleting.
-- **Package version**: This is also available as a package (more flexible when running different actions) [here](#package-copymove-to-do-list).
-- **Installation**: Click the button below to import it directly into your Home Assistant.
+Keep a master packing list and copy it before each trip, or move unfinished
+tasks from this week’s list to next week’s. You can select completed items,
+open items, or both.
 
-[![Open your Home Assistant instance and show the blueprint import dialog with a specific blueprint file.](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/copy_move_todo_list/copy_move_todo_list.yaml)
+**Use the same two lists each time?** Import the blueprint, create a script,
+and choose the two lists and the items to include.
 
+[![Import the to-do list script into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/copy_move_todo_list/copy_move_todo_list.yaml)
+[View the to-do blueprint](blueprints/copy_move_todo_list/copy_move_todo_list.yaml)
 
----
+**Want to choose the lists each time?** [Install the package](#install-a-package)
+using the [to-do script file](packages/copy_move_todo_list/copy_move_todo_list_package.yaml).
+The [examples](packages/copy_move_todo_list/copy_move_todo_list_package.README.md#example-calls)
+show how to pass different lists and filters from an automation.
 
+Start with **Copy** to keep the original items. **Move** removes each item
+from the source after copying it. Repeating a copy can create duplicates.
 
-## Packages
+## Adjust a Hue motion sensor
 
-Packages in Home Assistant let you bundle different aspects of your configuration—like automations, scripts, sensors, and more—into a single file. This repository contains the following packages:
+If the hallway lights come on too easily, try lowering the motion sensitivity.
+Select a Hue Bridge and a sensor, check the current setting, and change it
+from Home Assistant. You can switch between bridges if you have more than one.
 
-### Package: Pollen Denmark
+[Check compatibility](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader)
+before installing. The reader needs Python 3.9+ and access to the Supervisor
+Core API socket. Bridge registration and changes require `curl`.
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [pollen_denmark.yaml](packages/pollen_denmark/pollen_denmark.yaml) | `/config/packages/pollen_denmark.yaml` | Required: Pollen sensors and configuration helpers | [YAML header / configuration](packages/pollen_denmark/pollen_denmark.yaml); [setup guide](packages/pollen_denmark/pollen_denmark.README.md) |
+[Follow the Hue setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md)
+to install the [package](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml)
+and [bridge reader](utils/hue-motion-sensor-hub-data.py).
 
-Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
+## Track days spent at a location
 
-[Setup and reference documentation](packages/pollen_denmark/pollen_denmark.README.md)
+How many days did you work at the office this month? Choose a person and
+a zone, then let Zone Registration log arrivals and departures. You can add
+missed days by hand and review monthly and yearly totals.
 
-> **What it’s for**: Monitors and forecasts pollen levels in Denmark, helping allergy sufferers stay informed about daily counts for multiple pollen types.
+[Set up Zone Registration](packages/zone_registration/zone_registration.README.md)
+with the [package](packages/zone_registration/zone_registration.yaml),
+[CSV writer](packages/zone_registration/zone_registration.sh) and
+[statistics reader](utils/zone-registration-statistics.py). You’ll need Bash,
+GNU utilities and Python 3.9+. Retrieve your records from `/config/data/csv/`
+over SSH, SFTP or a private file share.
 
-- **Example Use Case**: Get real-time alerts on high pollen days, automate notifications, or tailor ventilation and cleaning routines for allergy relief.
-- **Installation**: Download the package [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/pollen_denmark/pollen_denmark.yaml)
+> **Upgrading from public storage?** The package won’t move existing records.
+> Back up your files, pause writes and move them from `/config/www/csv/` to
+> `/config/data/csv/`. Update any custom readers and writers, verify the totals,
+> then remove the public copies and download links.
+> [Read the migration notes](packages/zone_registration/zone_registration.README.md#statistics-contract-and-activation).
 
-   
-### Package: Hue Motion Sensor Sensitivity
+## Check the pollen forecast in Denmark
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [hue_motion_sensor_sensitivity.yaml](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | `/config/packages/hue_motion_sensor_sensitivity.yaml` | Adjust Hue motion sensitivity and switch between bridges | [Download YAML](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) · [Setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) |
-| [hue-motion-sensor-hub-data.py](utils/hue-motion-sensor-hub-data.py) | `/config/utils/hue-motion-sensor-hub-data.py` | Read the selected sensor's bridge data | [Download reader](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/utils/hue-motion-sensor-hub-data.py) |
+Choose **Øst** or **Vest** and enter the pollen types you want to see first,
+such as `birk` or `græs`. The dashboard shows recent measurements alongside
+the forecast and tells you when today’s readings haven’t arrived yet.
 
-Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
+[Explore Pollen Denmark](packages/pollen_denmark/pollen_denmark.README.md) ·
+[Install the package](#install-a-package) ·
+[Get the YAML and dashboard examples](packages/pollen_denmark/pollen_denmark.yaml)
 
-Install both files. The hub data sensor needs Python 3.9+ and the Supervisor Core API socket.
-Bridge registration and sensitivity changes use `curl`. See the
-[reader requirements](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader)
-before installing.
+<details>
+<summary>Preview the pollen dashboard</summary>
 
+![Pollen measurements and forecasts for the selected region](packages/pollen_denmark/images/pollen_forecast_card.png)
 
-### Package: Copy/Move To-Do List
+[Before today’s update](packages/pollen_denmark/images/pollen_forecast_card_no_update_today.png) ·
+[Region and allergy settings](packages/pollen_denmark/images/pollen_config.png) ·
+[Button card](packages/pollen_denmark/images/button_card_example.png)
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [copy_move_todo_list_package.yaml](packages/copy_move_todo_list/copy_move_todo_list_package.yaml) | `/config/packages/copy_move_todo_list_package.yaml` | Required: Scripts for copying or moving to-do items | [YAML header / configuration](packages/copy_move_todo_list/copy_move_todo_list_package.yaml); [setup guide](packages/copy_move_todo_list/copy_move_todo_list_package.README.md) |
+</details>
 
-Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
+## Follow local fire service reports in Denmark
 
-[Setup and reference documentation](packages/copy_move_todo_list/copy_move_todo_list_package.README.md)
+See how many incidents your local stations reported in the past **24 hours**.
+The example dashboard card shows **48 hours** of reports. If you’re waiting
+for a new report, you can temporarily check the feed more often.
 
-> **What it’s for**: Streamline task organization by quickly copying or moving items between any two Home Assistant to-do lists, complete with optional filtering and retention choices.
+[Configure ODIN Feedparser](packages/odin_feedparser/odin_feedparser.README.md)
+with the [package and example card](packages/odin_feedparser/odin_feedparser.yaml)
+and [incident template](custom_templates/odin.jinja). Aarhus and Odense are
+examples. Use [your own feed IDs and stations](packages/odin_feedparser/odin_feedparser.reference.md#main-dependencies)
+in both the package and the card.
 
-- **Example Use Case**: Effortlessly consolidate overlapping tasks from multiple lists into a single project list, or split one large list into specialized lists for easier prioritization—all without manual entry.
-- **Installation**: Download the package [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/copy_move_todo_list/copy_move_todo_list_package.yaml)
-- **Blueprint version**: This is also available as a blueprint (for more static use) [here](#blueprint-copymove-to-do-list).
+Already using the card? [Update your existing card](packages/odin_feedparser/odin_feedparser.reference.md#updating-an-existing-markdown-card)
+to show the full report when the incident type is unfamiliar.
 
+## Install a package
 
-### Package: Battery Alert
+1. Open `configuration.yaml` in your Home Assistant configuration folder.
+   If you already load packages, keep your current setup. Otherwise, create
+   a `packages` folder next to `configuration.yaml` and add the following
+   setting. If you already have a `homeassistant:` section, add only the
+   indented line to it.
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [battery_alert.yaml](packages/battery_alert/battery_alert.yaml) | `/config/packages/battery_alert.yaml` | Required: Battery monitoring and notification controls | [YAML header / configuration](packages/battery_alert/battery_alert.yaml); [setup guide](packages/battery_alert/battery_alert.README.md) |
-| [battery_alert.jinja](custom_templates/battery_alert.jinja) | `/config/custom_templates/battery_alert.jinja` | Required shared template macros | Imported by the package; [macro definitions](custom_templates/battery_alert.jinja) |
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
 
-Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
+2. Open the file links for your task and choose **Download raw file** on
+   GitHub. Keep the filenames and place the files as shown below. Create
+   any missing folders. Here, `/config/` means your configuration folder.
 
-[Setup and reference documentation](packages/battery_alert/battery_alert.README.md)
+   | File | Where it goes |
+   | --- | --- |
+   | The package’s `.yaml` file | `/config/packages/` |
+   | Battery Alert or ODIN `.jinja` template | `/config/custom_templates/` |
+   | Hue or Zone Registration `.py` reader | `/config/utils/` |
+   | Zone Registration `.sh` writer | `/config/packages/` |
 
-> **What it’s for**: This package automatically monitors battery levels from your Home Assistant sensors, creates dedicated battery sensors when needed, and sends notifications if levels fall outside your set thresholds.
+3. Follow the feature’s guide to set up any required integrations and replace
+   example device or feed names with your own. Reload custom templates if you
+   added or changed a `.jinja` file.
+4. Run Home Assistant’s configuration check. Once it passes, restart Home
+   Assistant and try the feature. You can add dashboard cards separately.
 
-- **Example Use Case**: Ideal for keeping track of batteries in wireless devices and sensors, ensuring you receive timely alerts (through your configured notification service or persistent notifications) to replace or recharge them, thereby avoiding unexpected outages.
-- **Installation**: Download the package [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/battery_alert/battery_alert.yaml)
+## Maintain your Home Assistant setup
 
+Run these tools from a terminal on your computer. Point them at your own
+configuration or backup. Each linked file starts with examples.
 
-### Package: Zone Registration
+| Task | Tool | Requirements |
+| --- | --- | --- |
+| Check for broken file references after reorganizing YAML | [Check includes](utils/ha-include-check.py) | Python 3.6+ |
+| Find sensors that might be unused | [Find unused sensors](utils/find-unused-sensors.py) | Python 3.10+ and PyYAML |
+| Reuse [button-card](https://github.com/custom-cards/button-card) templates in another dashboard | [Export templates](utils/export-button-card-templates.py) | Python 3.10+ and PyYAML |
+| List the contents of a backup or extract selected archives | [Unpack a backup](utils/hass-backup-unpack.py) | Python 3.10+ and `securetar` for extraction |
 
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [zone_registration.yaml](packages/zone_registration/zone_registration.yaml) | `/config/packages/zone_registration.yaml` | Track time spent in selected zones and display statistics | [Setup guide](packages/zone_registration/zone_registration.README.md) |
-| [zone_registration.sh](packages/zone_registration/zone_registration.sh) | `/config/packages/zone_registration.sh` | Write and update CSV records using Bash and GNU utilities | Leave the script in this directory after installation |
-| [zone-registration-statistics.py](utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` | Read monthly and yearly totals using Python 3.9+ | [Statistics and activation](packages/zone_registration/zone_registration.README.md#statistics-contract-and-activation) |
+Review findings before deleting files or sensors. Templates can build names
+dynamically, so a search can miss references. Keep exports and unpacked
+backups private because they can contain credentials.
 
-Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
+<details>
+<summary>Run the tools on Windows or Linux</summary>
 
-Download the [package](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/zone_registration/zone_registration.yaml),
-[Bash writer](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/zone_registration/zone_registration.sh)
-and [Python reader](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/utils/zone-registration-statistics.py)
-to log visits automatically or record days manually.
-The package stores records in `/config/data/csv/`. Retrieve them over SSH,
-SFTP or a private file share.
-
-**Upgrading from public CSV storage?** Back up your records and pause writes
-before moving CSV files from `/config/www/csv/` to `/config/data/csv/`.
-Update any custom readers and writers, verify the totals, then retire the
-old public copies and download links. The package does not move existing data.
-
-
-### Package: ODIN Feedparser
-
-| Origin in this repo | Destination in your setup | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [odin_feedparser.yaml](packages/odin_feedparser/odin_feedparser.yaml) | `/config/packages/odin_feedparser.yaml` | Incident summaries and rapid polling for existing Feedparser entities | [Feed setup and upgrades](packages/odin_feedparser/odin_feedparser.README.md) |
-| [odin.jinja](custom_templates/odin.jinja) | `/config/custom_templates/odin.jinja` | Required shared template macros | Imported by the package; [macro definitions](custom_templates/odin.jinja) |
-| [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | Documentation only; no runtime copy | Package entities and behavior | [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) |
-
-Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
-
-Configure the Danish emergency-service RSS feeds in Feedparser first. The
-[source entity IDs and stations](packages/odin_feedparser/odin_feedparser.reference.md#main-dependencies)
-for Aarhus and Odense are examples. Use your own feed IDs and station patterns
-in the package and dashboard cards. The summary sensors count
-incidents over 24 hours. The example card and rapid polling use 48 hours.
-To show the full text of unfamiliar incident types, follow the
-[existing card update instructions](packages/odin_feedparser/odin_feedparser.reference.md#updating-an-existing-markdown-card).
-
-## Custom templates and dashboards
-
-| Origin in this repo | Destination in your config | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [battery_alert.jinja](custom_templates/battery_alert.jinja) | `/config/custom_templates/battery_alert.jinja` | Required Battery Alert calculations/message macros | Imported by [battery_alert.yaml](packages/battery_alert/battery_alert.yaml) |
-| [odin.jinja](custom_templates/odin.jinja) | `/config/custom_templates/odin.jinja` | Required ODIN incident macros | Imported by [odin_feedparser.yaml](packages/odin_feedparser/odin_feedparser.yaml); Markdown card example in its header |
-
-
-[`custom_templates/odin.jinja`](custom_templates/odin.jinja) supplies incident
-filtering, counts, icons, elapsed time, and state colors for ODIN. Copy it into
-`/config/custom_templates/odin.jinja` and reload custom templates.
-
-The ODIN package YAML header contains the current Markdown card example.
-For dashboard examples using `custom:button-card`, install the
-[custom-cards/button-card](https://github.com/custom-cards/button-card) frontend
-card. The template exporter below works with that card's templates.
-Pollen Denmark's YAML header contains setup/card examples; its README links
-these reference images:
-[configuration](packages/pollen_denmark/images/pollen_config.png),
-[button card](packages/pollen_denmark/images/button_card_example.png),
-[forecast](packages/pollen_denmark/images/pollen_forecast_card.png), and
-[forecast without today's update](packages/pollen_denmark/images/pollen_forecast_card_no_update_today.png).
-
-## Home Assistant Python scripts
-
-| Origin in this repo | Destination in your config | Purpose | Configuration / example |
-| --- | --- | --- | --- |
-| [set_state.py](python_scripts/set_state.py) | `/config/python_scripts/set_state.py` | Update entity state/attributes or remove an attribute | Enable `python_script:`; call `python_script.set_state` with `entity_id` and optional `state`. [Full examples in header](python_scripts/set_state.py) |
-
-For `set_state.py`, copy the file to `/config/python_scripts/set_state.py`,
-enable `python_script:` in `configuration.yaml`, and restart Home Assistant
-when enabling the integration for the first time. Reload Python scripts when
-adding a file to an already enabled integration. Call `python_script.set_state`
-with `entity_id` and optional `state`, attribute updates, or
-`delete_attribute: <attribute-name>`. Its header contains input examples.
-Integration-owned attributes may return on the next integration update.
-
-## Command-line utilities
-
-Run the maintenance tools in your own Python environment. Home Assistant
-invokes the Hue and Zone Registration readers through the Command line
-integration. Keep both readers in `/config/utils/`.
-
-| Origin in this repo | Destination in your setup | Purpose and requirements | Configuration / example |
-| --- | --- | --- | --- |
-| [export-button-card-templates.py](utils/export-button-card-templates.py) | Local checkout or scripts folder | Export [custom:button-card](https://github.com/custom-cards/button-card) templates from dashboard YAML/storage; Python 3.10+ and PyYAML | [CLI examples in header](utils/export-button-card-templates.py); merge exported `button_card_templates` into the dashboard root |
-| [hass-backup-unpack.py](utils/hass-backup-unpack.py) | Local checkout or scripts folder | List/extract backup archives; Python 3.10+, `securetar` for extraction | No HA YAML; [CLI examples in header](utils/hass-backup-unpack.py) |
-| [find-unused-sensors.py](utils/find-unused-sensors.py) | Local checkout or scripts folder | Find sensor definitions lacking static references; Python 3.10+ and PyYAML | No HA YAML; [CLI options in header](utils/find-unused-sensors.py) |
-| [ha-include-check.py](utils/ha-include-check.py) | Local checkout, or `/config/utils/ha-include-check.py` for a HA shell | Detect missing include targets and report unreferenced files; Python 3.6+, standard library | No HA YAML; [examples and limitations below](#check-include-references-before-maintenance) |
-| [hue-motion-sensor-hub-data.py](utils/hue-motion-sensor-hub-data.py) | `/config/utils/hue-motion-sensor-hub-data.py` | Read Hue sensitivity and device attributes using Python 3.9+ in Supervisor-managed Core | [Hub data reader setup](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader) |
-| [zone-registration-statistics.py](utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` | Read a Zone Registration CSV and print monthly and yearly totals as JSON using Python 3.9+ | `python utils/zone-registration-statistics.py --file visits.csv` |
-
-The maintenance tools run from a terminal on Windows or Linux. Install PyYAML in your
-chosen Python environment (`python -m pip install PyYAML`); install `securetar`
-only when extracting backups (`python -m pip install securetar`). From this
-repository root, start with:
+From the repository folder, use `--help` to see the options. Use `python3`
+if that’s the name of the Python command on your system.
 
 ```text
+python utils/ha-include-check.py --help
+python utils/find-unused-sensors.py --help
 python utils/export-button-card-templates.py --help
 python utils/hass-backup-unpack.py --help
-python utils/find-unused-sensors.py --help
-python utils/ha-include-check.py --help
 ```
 
-Select your own config root or backup path rather than running against this
-contributions checkout. Exports and extracted backups may contain private
-configuration or credentials; keep generated output outside this public repo.
-Unused-sensor findings require review because dynamic references cannot be
-proven by static analysis.
+Install only the dependencies you need with `python -m pip install PyYAML`
+or `python -m pip install securetar`. For dashboard exports, merge the
+exported `button_card_templates` into the top level of the dashboard YAML.
 
-Examples use `includes/` for include-directory paths. Home Assistant permits
-either folder name, as long as the paths match your installation. Run Home
-Assistant's configuration check before using edited examples.
+</details>
 
-### Check include references before maintenance
+<details>
+<summary>Check include paths before moving or reloading configuration files</summary>
 
-`ha-include-check.py` is a quick, read-only check for broken include paths after
-moving configuration files, splitting packages, or preparing a deployment. It
-checks that `!include` files and `!include_dir_merge_list` /
-`!include_dir_merge_named` directories exist, resolving relative targets from
-the selected configuration file's directory. It needs no Home Assistant runtime,
-network connection, or third-party Python packages.
-
-From this repository on Windows, select your own configuration file:
+On Windows, replace the example path with your own configuration file.
 
 ```powershell
 python utils/ha-include-check.py -c "C:/path/to/ha/configuration.yaml"
-python utils/ha-include-check.py -c "C:/path/to/ha/configuration.yaml" --json
 python utils/ha-include-check.py -c "C:/path/to/ha/configuration.yaml" -u includes
 ```
 
-On a Linux/Home Assistant shell, after installing the script under `/config`:
+In a Home Assistant shell, copy the checker to `/config/utils/` first.
 
 ```bash
 python3 /config/utils/ha-include-check.py -c /config/configuration.yaml --json
 ```
 
-`-u includes` reports files directly inside the `includes/` directory that are not
-explicitly referenced; it skips subdirectories and filters certain `customize*`
-files referenced from a separate `homeassistant:` include. Review these findings
-before deleting anything: directory includes and indirect references can make
-apparently unreferenced files necessary. `--json` provides structured results
-for other tools; `-q` suppresses normal text output. Exit status is `0` for no
-findings, `1` for findings or a configuration read error, and `2` for invalid
-arguments. Without `-c`, it checks `configuration.yaml` in the working directory.
+The checker reads one file and resolves paths relative to it. It checks
+`!include`, `!include_dir_merge_list` and `!include_dir_merge_named`. It skips
+nested includes, `!include_dir_named` (including the package example above)
+and `!include_dir_list`. Comments and quoted paths can affect the results.
+Always run Home Assistant’s configuration check before reloading.
 
-The checker scans text rather than parsing YAML. It does not recursively follow
-includes, validate Home Assistant configuration semantics, or support
-`!include_dir_named` / `!include_dir_list`. Commented directives, quoted paths,
-and inline comments can produce misleading results. Run Home Assistant's own
-configuration check before reloading or restarting.
+- Without `-c`, the checker reads `configuration.yaml` in the current folder.
+- `-u includes` lists files in the `includes/` folder without an explicit
+  reference. It skips subfolders and some `customize*` files.
+- `--json` produces structured output. `-q` suppresses normal text output.
+- Exit codes are `0` for no findings, `1` for findings or a read error, and
+  `2` for invalid arguments.
 
-## Installation & Usage
+</details>
 
-1. **Import blueprints**:  
-   - You can use the direct link (the “Add this to my Home Assistant” button above) to import the blueprint.  
-   - Alternatively, navigate to *Settings* → *Automations & Scenes* → *Blueprints* → *Import Blueprint* and paste the raw GitHub URL.
+<details>
+<summary>Test a dashboard by temporarily changing an entity’s state</summary>
 
-2. **Clone or download this repository** into your preferred GitHub code directory:
-   ```bash
-   cd config/
-   git clone https://github.com/tjuuljensen/Home-Assistant-Contributions.git
-   ```
-   ...and copy the package or blueprint files from there.
-   
-   Or you could manually download individual files and place them in the corresponding `packages/` or `blueprints/` folders.
+Copy [set_state.py](python_scripts/set_state.py) to
+`/config/python_scripts/set_state.py`. Enable `python_script:` in
+`configuration.yaml` and restart Home Assistant. If you already use Python
+scripts, reload them after adding the file.
 
-3. **Read the documentation**: Read each package's companion README and the blueprint headers for dependencies and setup details.
+Call `python_script.set_state` with `entity_id` and the new `state` or
+attributes. Use `delete_attribute` to remove an attribute. This changes
+Home Assistant’s copy of the state. The device itself stays unchanged and
+the next integration update can replace your edits.
 
-4. **Enable packages**:  
-   Make sure your `configuration.yaml` is set up to load packages. For example:
-   ```yaml
-   homeassistant:
-     packages: !include_dir_named packages
-   ```
-   
-5. **Configure package options and automations** using your newly installed packages or blueprints. Adjust the triggers, conditions, and actions to suit your preferences.
+</details>
 
+## Component index
 
----
+[Blueprints](#blueprints) · [Packages](#packages) ·
+[Templates and scripts](#templates-and-scripts) ·
+[Command-line tools](#command-line-tools) ·
+[Dashboard examples](#dashboard-examples)
+
+### Blueprints
+
+| File in [`blueprints/`](blueprints/) | Type | Use |
+| --- | --- | --- |
+| [`copy_move_todo_list.yaml`](blueprints/copy_move_todo_list/copy_move_todo_list.yaml) | Script | Copy or move items between two preset lists |
+| [`device_charger_control_always_on.yaml`](blueprints/device_charge_control/device_charger_control_always_on.yaml) | Automation | Control a charger using battery level |
+| [`device_charger_control_plugged_in_and_out.yaml`](blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml) | Automation | Control a charger using battery level and device presence |
+
+### Packages
+
+Each row lists the files from this repository needed for one package.
+See the linked guides for external requirements and [package setup](#install-a-package)
+for file locations.
+
+| Package and guide | YAML in [`packages/`](packages/) | Required companion files |
+| --- | --- | --- |
+| [Battery Alert](packages/battery_alert/battery_alert.README.md) | [`battery_alert.yaml`](packages/battery_alert/battery_alert.yaml) | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) |
+| [Copy/Move To-Do List](packages/copy_move_todo_list/copy_move_todo_list_package.README.md) | [`copy_move_todo_list_package.yaml`](packages/copy_move_todo_list/copy_move_todo_list_package.yaml) | None |
+| [Hue Motion Sensor Sensitivity](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) | [`hue_motion_sensor_sensitivity.yaml`](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) |
+| [ODIN Feedparser](packages/odin_feedparser/odin_feedparser.README.md) · [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | [`odin_feedparser.yaml`](packages/odin_feedparser/odin_feedparser.yaml) | [`odin.jinja`](custom_templates/odin.jinja) |
+| [Pollen Denmark](packages/pollen_denmark/pollen_denmark.README.md) | [`pollen_denmark.yaml`](packages/pollen_denmark/pollen_denmark.yaml) | None |
+| [Zone Registration](packages/zone_registration/zone_registration.README.md) | [`zone_registration.yaml`](packages/zone_registration/zone_registration.yaml) | [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) and [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) |
+
+### Templates and scripts
+
+| File | Where it runs | Purpose |
+| --- | --- | --- |
+| [`battery_alert.jinja`](custom_templates/battery_alert.jinja) | `/config/custom_templates/` | Select batteries and format alerts |
+| [`odin.jinja`](custom_templates/odin.jinja) | `/config/custom_templates/` | Filter, count and format incident reports |
+| [`set_state.py`](python_scripts/set_state.py) | `/config/python_scripts/` | Temporarily edit states and attributes with `python_script.set_state` |
+| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Read motion sensor settings from a Hue Bridge |
+| [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) | `/config/packages/` | Write visit records to CSV |
+| [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) | `/config/utils/` | Calculate monthly and yearly totals from CSV |
+| [`Send-LaptopBatteryStatus.ps1`](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) | Windows laptop | Send battery and power readings to Home Assistant |
+| [`send_laptop_battery_status.sh`](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh) | Linux laptop | Send the same readings on a [schedule or power event](blueprints/device_charge_control/scripts/linux_trigger_configuration.md) |
+
+### Command-line tools
+
+| File in [`utils/`](utils/) | Purpose |
+| --- | --- |
+| [`export-button-card-templates.py`](utils/export-button-card-templates.py) | Extract reusable templates from dashboard YAML or storage |
+| [`find-unused-sensors.py`](utils/find-unused-sensors.py) | Find sensor definitions with no static references |
+| [`ha-include-check.py`](utils/ha-include-check.py) | Check include paths and flag potentially unreferenced files |
+| [`hass-backup-unpack.py`](utils/hass-backup-unpack.py) | List or extract Home Assistant backup contents |
+
+See [requirements and command examples](#maintain-your-home-assistant-setup).
+
+### Dashboard examples
+
+- [Battery Alert card](packages/battery_alert/battery_alert.README.md#recommended-dashboard-card)
+  and [Hue controls](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
+  are in the package guides.
+- [ODIN Markdown card](packages/odin_feedparser/odin_feedparser.yaml) and
+  [Pollen Denmark cards](packages/pollen_denmark/pollen_denmark.yaml) are in
+  the comments at the top of each YAML file.
+- Pollen Denmark screenshots show the [settings](packages/pollen_denmark/images/pollen_config.png),
+  [button](packages/pollen_denmark/images/button_card_example.png) and forecast
+  [before](packages/pollen_denmark/images/pollen_forecast_card_no_update_today.png)
+  and [after](packages/pollen_denmark/images/pollen_forecast_card.png) the daily update.
+
+[Back to the task list](#what-would-you-like-to-do)
 
 ## Contributing
 
-If you have suggestions or improvements, please open an issue or submit a pull request. Contributions are welcome, whether it’s bug fixes, additional functionality, or new packages/blueprints altogether.
-
----
+[Report a bug](https://github.com/tjuuljensen/Home-Assistant-Contributions/issues/new?template=bug_report.md),
+[suggest a feature](https://github.com/tjuuljensen/Home-Assistant-Contributions/issues/new?template=feature_request.md)
+or open a pull request. If something went wrong, include what you tried,
+what you expected and what happened. Remove private details from examples.
 
 ## License
 
-This repository is licensed under the [MIT License](LICENSE). Feel free to use, modify, and distribute the code as permitted under the license terms.
-
----
-
-Happy automating! If you find these contributions helpful, consider giving the repository a ⭐ on [GitHub](https://github.com/tjuuljensen/Home-Assistant-Contributions).
+[MIT License](LICENSE)
