@@ -57,13 +57,13 @@ If the previous package defined your RSS sensors, record their settings and
 entity IDs before replacing the YAML. Configure each feed once in Feedparser
 and check that the package references still match after the switch.
 
-Reload the updated macros and [edit existing Markdown cards](odin_feedparser.reference.md#updating-an-existing-markdown-card)
-separately. Unfamiliar incident types count toward the 24-hour total and can
-stop rapid polling. The example card shows them with 🚨 and the full RSS
-summary, including the station. The card and rapid-poll buttons look back
-48 hours. The [shared exclusions](odin_feedparser.reference.md#shared-exclusions)
-for `Indsatsleder` and standalone `ISL` apply to all three uses and leave the
-source feed unchanged.
+Replace [`odin.jinja`](../../custom_templates/odin.jinja) and reload custom
+templates. Updating the package leaves your dashboard cards unchanged.
+
+If you use the example card, note your settings for `header`, `station`,
+`odin_entity`, `remove_station` and `hours_cutoff`. Replace the card’s contents
+with the [latest card YAML](odin_feedparser.yaml#L79-L140). Remove the first
+`#` and the space after it from each line, then reapply your settings and save.
 
 ## Files and configuration
 

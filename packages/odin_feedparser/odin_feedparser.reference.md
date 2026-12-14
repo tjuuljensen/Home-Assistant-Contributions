@@ -76,31 +76,6 @@ affect the count, age or color, or stop rapid polling. In a custom card, use
 `odin_incident_regex()` to select entries before calling `odin_report()` to
 format their text.
 
-### Updating an existing Markdown card
-
-The complete card example is in the `odin_feedparser.yaml` header. For an existing
-card, keep its station, time window, and explicit exclusions, and make these
-changes:
-
-1. Import `odin_report` alongside `odin_icon` and `odin_incident_regex`.
-2. Keep the existing `odin_incident_regex()` inclusion test. It now allows unknown
-   types while enforcing the shared exclusions. If the test was removed, add
-   `and summary is search('(?i)(' ~ odin_incident_regex() ~ ')')` to the condition
-   that selects entries, alongside the station and time checks.
-3. Replace the report extraction block with:
-
-   ```jinja
-   {% set report = odin_report(summary, remove_station) %}
-   ```
-
-4. Render the report cell as `<td>{{ report | e }}</td>` so literal characters
-   such as `<` and `&` are displayed as text.
-
-`odin_incident_regex()` remains compatible with older cards. Reloading the
-macros replaces their keyword allowlist with the shared exclusions, but those
-cards need the report change above to preserve the full summary for unknown
-types. Updating the package does not save UI-managed dashboard cards.
-
 ### Feedparser integration filters
 
 Keep `match` and `exclude_match` empty on the shared source feeds for this setup.
@@ -131,7 +106,5 @@ it looks back 48 hours.
 
 After editing `/config/custom_templates/odin.jinja`, reload custom templates from Developer Tools or call `homeassistant.reload_custom_templates`.
 
-Summary sensors refresh on the next feed update or 15-minute refresh. Save the
-card edits separately. These macro and card changes do not require a Core restart.
-To roll back, restore the previous macro file and card content and reload custom
-templates; this also restores the old keyword restriction.
+Summary sensors refresh on the next feed update or 15-minute refresh.
+Changes to custom templates and dashboard cards do not require a Core restart.

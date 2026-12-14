@@ -164,9 +164,6 @@ and [incident template](custom_templates/odin.jinja). Aarhus and Odense are
 examples. Use [your own feed IDs and stations](packages/odin_feedparser/odin_feedparser.reference.md#main-dependencies)
 in both the package and the card.
 
-Already using the card? [Update your existing card](packages/odin_feedparser/odin_feedparser.reference.md#updating-an-existing-markdown-card)
-to show the full report when the incident type is unfamiliar.
-
 ## Install a package
 
 1. Open `configuration.yaml` in your Home Assistant configuration folder.
