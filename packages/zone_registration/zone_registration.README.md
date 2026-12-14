@@ -7,12 +7,13 @@ Path references in this document:
 | Context | Package path |
 | --- | --- |
 | Home Assistant runtime | `/config/packages/zone_registration.yaml` |
-| Helper script | `/config/packages/zone_registration.sh` (moved at startup to `/config/www/csv/zone_registration.sh`) |
+| Helper script | `/config/packages/zone_registration.sh` (invoked through Bash in place) |
 | Statistics helper | `/config/utils/zone-registration-statistics.py` (read-only) |
+| Private CSV records | `/config/data/csv/` |
 
 ## What This Package Does
 
-`zone_registration.yaml` tracks days and time spent in selected zones and writes entries to CSV files under `/config/www/csv/`.
+`zone_registration.yaml` tracks days and time spent in selected zones and writes entries to CSV files under `/config/data/csv/`. This directory is outside Home Assistant's public web storage. Retrieve CSV exports through authenticated SSH/SFTP or your private file share; no public download link is provided.
 
 The package supports both:
 
@@ -62,7 +63,7 @@ Automations:
 ## Core Flow
 
 1. Ensure package and registration script are present under `/config/packages/`, and the statistics helper is present under `/config/utils/`.
-2. Restart Home Assistant so startup automation creates `/config/www/csv` and moves the script.
+2. Ensure `/config/data/csv` exists (`mkdir -p /config/data/csv` on the HA host). The initial-setup automation also creates it. Keep the Bash script at `/config/packages/zone_registration.sh`; it is not moved at startup.
 3. Select `input_select.zones`, `input_select.person_entities`, and a label in `input_text.zone_registration_config_label`.
 4. Run `script.zone_registration_save_config`.
 5. Use:
@@ -87,20 +88,22 @@ after the first field do not affect statistics. An unreadable or missing file
 returns `{"monthly":[],"yearly":[]}` with exit status zero and no error output.
 The existing sensor availability rules and fallback filename remain unchanged.
 
-For local verification, run
-`python utils/zone-registration-statistics.py --file <fixture.csv>` and
-`python -m unittest discover -s utils/tests -p test_zone_registration_statistics.py`.
+To inspect a CSV file, run
+`python utils/zone-registration-statistics.py --file <file.csv>`.
 The helper also supports `--help` and `--version`.
 
-Deploy the YAML and statistics helper together through the repository deployment
-workflow when authorized. Validate the deployed config, then reload Command line
+Install the YAML and statistics helper together at the paths listed above.
+Validate the deployed config, then reload Command line
 configuration or restart Home Assistant. Verify the selected filename, sensor
 state, both attributes, and repair status after an update. Runtime behavior and
 repair clearance cannot verify statically. Rollback restores the prior YAML
 command; registration CSV files and saved helper state need no migration or reset.
-The existing publication manifest includes the statistics helper whenever
-`package.zone-registration` is selected; public copies are updated only through
-that workflow.
+
+Existing installations with CSV files under `www` need a coordinated
+private-storage migration. Preserve existing data, stop writers during the
+move, and update all readers and writers before retiring the old directory.
+Merely changing the YAML does not move records. File integration notifications
+also require `/config/data/csv` in `homeassistant.allowlist_external_dirs`.
 
 ## Known Constraints
 

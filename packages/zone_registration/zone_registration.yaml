@@ -2,10 +2,16 @@
 # zone_registration.yaml
 #
 # Author: Torsten Juul-Jensen
+# Stores records privately in /config/data/csv and invokes the maintained Bash
+# helper in /config/packages. See zone_registration.README.md for operation.
 #
 ################################################
 ## Changelog
 ################################################
+#
+# 0.3.4 (2026-12-02)
+#   - Move CSV storage outside www and keep the helper at its maintained path.
+#   - Retire public CSV download links; preserve entity and command identities.
 #
 # 0.3.3 (2026-04-22)
 #   Changed
@@ -175,8 +181,7 @@
 #    title: Zone registration statistic
 #  - type: markdown
 #    content: >-
-#      Download [Zone registration
-#      CSV](/local/csv/{{states('sensor.zone_registration_filename')}})
+#      CSV exports are available through private file access.
 #
 #
 #type: vertical-stack
@@ -388,17 +393,16 @@ input_select:
 shell_command:
 
   # Add zone registration to csv file
-  zone_registration: "/config/www/csv/zone_registration.sh --entry {{ entry }} --minutes {{ minutes | string }} --date {{ date | string if date is defined  }} --review {{ review }} {{ '' if comment is not defined else ' --comment \"'+comment+'\"' }} --directory {{ '/config/www/csv/' if directory is not defined else directory }} {{ filename }}" 
+  zone_registration: "bash /config/packages/zone_registration.sh --entry {{ entry }} --minutes {{ minutes | string }} --date {{ date | string if date is defined  }} --review {{ review }} {{ '' if comment is not defined else ' --comment \"'+comment+'\"' }} --directory {{ '/config/data/csv/' if directory is not defined else directory }} {{ filename }}"
 
-  # Create directory csv under /config/ww - but only if /config/www exists (safeguard check)
-  create_csv_dir: 'CSVDIR=/config/www/csv; [[ -d $(dirname ${CSVDIR}) ]] && [[ ! -d ${CSVDIR} ]] && mkdir -p ${CSVDIR}'
+  # Idempotently create private storage on initial setup.
+  create_csv_dir: 'mkdir -p /config/data/csv'
  
-  # Copy zone_csv script from packages to csv directory
-  mv_zone_csv_script: 'CSVDIR=/config/www/csv/;SCRIPTFILE=/config/packages/zone_registration.sh; [[ -f ${SCRIPTFILE} ]] && [[ -d ${CSVDIR} ]] && mv ${SCRIPTFILE} ${CSVDIR}'
+  # Retain the existing action name for callers; the script now stays in place.
+  mv_zone_csv_script: 'test -r /config/packages/zone_registration.sh'
 
   # Remove date from csv
-  # old command (working): 'CSVDIR=/config/www/csv/;awk "!/{{ date | string }}/" /config/www/csv/work_2023.csv'
-  rm_date_zone_csv:  "/config/www/csv/zone_registration.sh --directory {{ '/config/www/csv/' if directory is not defined else directory }} --delete {{ date }} {{ filename }}"
+  rm_date_zone_csv:  "bash /config/packages/zone_registration.sh --directory {{ '/config/data/csv/' if directory is not defined else directory }} --delete {{ date }} {{ filename }}"
 
 
 ################################################
@@ -412,7 +416,7 @@ command_line:
       name: Zone registration statistics
       unique_id: zone_registration_statistics
       command: >-
-        python3 /config/utils/zone-registration-statistics.py --file "/config/www/csv/{{ states('sensor.zone_registration_filename') if states('sensor.zone_registration_filename') not in ['unknown','unavailable','none','', none, 'unknown.csv'] else 'zone_registration.csv' }}"
+        python3 /config/utils/zone-registration-statistics.py --file "/config/data/csv/{{ states('sensor.zone_registration_filename') if states('sensor.zone_registration_filename') not in ['unknown','unavailable','none','', none, 'unknown.csv'] else 'zone_registration.csv' }}"
       availability: >
         {% set filename = states('sensor.zone_registration_filename') %}
         {{ filename not in ['unknown','unavailable','none','', none, 'unknown.csv'] }}
@@ -532,10 +536,11 @@ automation:
       alias: Create CSV directory if it does not exist
     - action: shell_command.mv_zone_csv_script
       data: {}
-      alias: 'Move script from packages to csv directory '
+      alias: Verify the maintained registration helper is readable
 
 
-  - alias: 'Zone registration: Fill input select with data'
+  - id: zone_registration_populate_selectors
+    alias: 'Zone registration: Fill input select with data'
     description: Populate input selects with zone and person data
     triggers:
     - trigger: homeassistant
@@ -572,7 +577,8 @@ automation:
     mode: single
   
 
-  - alias: 'Zone registration: Auto update input select when config changes'
+  - id: zone_registration_sync_selected_configuration
+    alias: 'Zone registration: Auto update input select when config changes'
     description: Read config from UI and select zone and person
     triggers:
     - trigger: state
@@ -766,8 +772,8 @@ script:
         required: false
       directory:
         description: The directory where the csv file is stored
-        example: /config/www/csv
-        default: /config/www/csv
+        example: /config/data/csv
+        default: /config/data/csv
         required: false
       filename:
         description: filename of CSV file 
@@ -780,7 +786,7 @@ script:
         minutes_var: '{{ iif(minutes is defined, minutes, 0) }}'
         review_var: '{{ iif(review is defined, review, "") }}'
         comment_var: '{{ iif(comment is defined, comment, "" ) }}'
-        directory_var: '{{ iif(directory is defined, directory, ''/config/www/csv'')}}'
+        directory_var: '{{ iif(directory is defined, directory, ''/config/data/csv'')}}'
         filename_var: '{{ iif(filename is defined, filename, states(''sensor.zone_registration_filename'')) }}'
       alias: define variables with default values from input
     - choose:

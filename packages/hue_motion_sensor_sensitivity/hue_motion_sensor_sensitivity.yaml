@@ -275,7 +275,8 @@ template:
 
 automation:
 
-  - alias: 'Hue motion sensor: Multihub fetch data when input selects change'
+  - id: hue_motion_sensor_refresh_hub_selection
+    alias: 'Hue motion sensor: Multihub fetch data when input selects change'
     description: Update Value when input select changes
     triggers:
     - trigger: state
@@ -352,7 +353,8 @@ automation:
     max: 10
   
   
-  - alias: 'Hue motion sensor: Fill input selects with data'
+  - id: hue_motion_sensor_populate_selectors
+    alias: 'Hue motion sensor: Fill input selects with data'
     description: Based on the attribute sensitivitymax, the sensitivity selector has 3 or 5 levels to choose from
     triggers:
     - trigger: template
@@ -431,7 +433,8 @@ automation:
     mode: single
 
 
-  - alias: 'Hue motion sensor: Refresh data when selected sensor changes'
+  - id: hue_motion_sensor_refresh_selected_sensor
+    alias: 'Hue motion sensor: Refresh data when selected sensor changes'
     description: Update value when input select changes
     triggers:
     - trigger: state

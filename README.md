@@ -22,10 +22,10 @@ resources simplify configuration and maintenance tasks.
 | Location | Components and where they run |
 | --- | --- |
 | [`blueprints/`](blueprints/) | Importable Home Assistant automation/script blueprints; laptop battery reporters and their Linux trigger guide live beside the charge-control blueprints. |
-| [`packages/`](packages/) | Home Assistant YAML packages, each with a companion README; Zone Registration also requires its shell script. Pollen Denmark includes dashboard/configuration images. |
+| [`packages/`](packages/) | Home Assistant YAML packages and setup guides. Check each guide for required scripts, templates and integrations. |
 | [`custom_templates/`](custom_templates/) | Reusable Jinja macros loaded by Home Assistant from `/config/custom_templates/`. |
 | [`python_scripts/`](python_scripts/) | Scripts executed inside Home Assistant by the `python_script` integration, using its restricted runtime. |
-| [`utils/`](utils/) | Standalone maintenance programs run with Python in a terminal on Windows or Linux. |
+| [`utils/`](utils/) | Python maintenance tools and command-line helpers that packages run inside Home Assistant. |
 | [Issue templates](.github/ISSUE_TEMPLATE/) | [Bug reports](.github/ISSUE_TEMPLATE/bug_report.md) and [feature requests](.github/ISSUE_TEMPLATE/feature_request.md). |
 | [`.gitignore`](.gitignore), [LICENSE](LICENSE) | File exclusions and MIT license. |
 
@@ -115,20 +115,18 @@ Enable packages with the [configuration.yaml example](#installation--usage). Com
 - **Installation**: Download the package [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/pollen_denmark/pollen_denmark.yaml)
 
    
-### Package: Hue Motion Sensor Sensitivity 
+### Package: Hue Motion Sensor Sensitivity
 
 | Origin in this repo | Destination in your setup | Purpose | Configuration / example |
 | --- | --- | --- | --- |
-| [hue_motion_sensor_sensitivity.yaml](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | `/config/packages/hue_motion_sensor_sensitivity.yaml` | Required: Hue sensor sensitivity controls; requires curl and jq | [YAML header / configuration](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml); [setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) |
+| [hue_motion_sensor_sensitivity.yaml](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | `/config/packages/hue_motion_sensor_sensitivity.yaml` | Adjust Hue motion sensitivity and switch between bridges | [Download YAML](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) · [Setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) |
 
 Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
 
-[Setup and reference documentation](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md)
-
-> **What it’s for**: Easily adjust and fine-tune the sensitivity of your Hue motion sensors directly from Home Assistant without needing third-party tools.
-
-- **Example Use Case**: Ideal for balancing motion detection in busy areas—reduce false triggers by lowering sensitivity or ensure quick responses in high-traffic zones by increasing it.
-- **Installation**: Download the package [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml)
+The hub data sensor needs Python 3.9+ and the Supervisor Core API socket.
+Bridge registration and sensitivity changes use `curl`. See the
+[reader requirements](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#hub-data-reader)
+before installing.
 
 
 ### Package: Copy/Move To-Do List
@@ -169,35 +167,40 @@ Enable packages with the [configuration.yaml example](#installation--usage). Com
 
 | Origin in this repo | Destination in your setup | Purpose | Configuration / example |
 | --- | --- | --- | --- |
-| [zone_registration.yaml](packages/zone_registration/zone_registration.yaml) | `/config/packages/zone_registration.yaml` | Required: Zone events and CSV statistics; requires jq | [YAML header / configuration](packages/zone_registration/zone_registration.yaml); [setup guide](packages/zone_registration/zone_registration.README.md) |
-| [zone_registration.sh](packages/zone_registration/zone_registration.sh) | `/config/packages/zone_registration.sh` initially; package moves it to `/config/www/csv/zone_registration.sh` | Required CSV writer | [Script usage header](packages/zone_registration/zone_registration.sh); invoked by package shell commands |
+| [zone_registration.yaml](packages/zone_registration/zone_registration.yaml) | `/config/packages/zone_registration.yaml` | Track time spent in selected zones and display statistics | [Setup guide](packages/zone_registration/zone_registration.README.md) |
+| [zone_registration.sh](packages/zone_registration/zone_registration.sh) | `/config/packages/zone_registration.sh` | Write and update CSV records using Bash and GNU utilities | Leave the script in this directory after installation |
+| [zone-registration-statistics.py](utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` | Read monthly and yearly totals using Python 3.9+ | [Statistics and activation](packages/zone_registration/zone_registration.README.md#statistics-contract-and-activation) |
 
 Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
 
-[Setup and reference documentation](packages/zone_registration/zone_registration.README.md)
+Download the [package](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/zone_registration/zone_registration.yaml),
+[Bash writer](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/zone_registration/zone_registration.sh)
+and [Python reader](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/utils/zone-registration-statistics.py)
+to log visits automatically or record days manually.
+The package stores records in `/config/data/csv/`. Retrieve them over SSH,
+SFTP or a private file share.
 
-> **What it’s for**: Automates the process of logging time spent in designated zones, recording entries to CSV files for tasks like tracking office attendance or travel deductions.
-
-- **Example Use Case**: Easily record the days you spend at the office (or any other defined zone) for tax deductions or personal productivity tracking. The package supports configurations for up to two people and multiple zones.
-- **Installation**: Download the package [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/zone_registration/zone_registration.yaml) together with the required shell script (yeah - sorry) [here](https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/packages/zone_registration/zone_registration.sh).
+**Upgrading from public CSV storage?** Back up your records and pause writes
+before moving CSV files from `/config/www/csv/` to `/config/data/csv/`.
+Update any custom readers and writers, verify the totals, then retire the
+old public copies and download links. The package does not move existing data.
 
 
 ### Package: ODIN Feedparser
 
 | Origin in this repo | Destination in your setup | Purpose | Configuration / example |
 | --- | --- | --- | --- |
-| [odin_feedparser.yaml](packages/odin_feedparser/odin_feedparser.yaml) | `/config/packages/odin_feedparser.yaml` | Required: Feed sensors and polling controls; requires the Feedparser custom integration | [YAML header / configuration](packages/odin_feedparser/odin_feedparser.yaml); [setup guide](packages/odin_feedparser/odin_feedparser.README.md) |
+| [odin_feedparser.yaml](packages/odin_feedparser/odin_feedparser.yaml) | `/config/packages/odin_feedparser.yaml` | Incident summaries and rapid polling for existing Feedparser entities | [Feed setup and upgrades](packages/odin_feedparser/odin_feedparser.README.md) |
 | [odin.jinja](custom_templates/odin.jinja) | `/config/custom_templates/odin.jinja` | Required shared template macros | Imported by the package; [macro definitions](custom_templates/odin.jinja) |
 | [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | Documentation only; no runtime copy | Package entities and behavior | [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) |
 
 Enable packages with the [configuration.yaml example](#installation--usage). Companion READMEs and images are documentation, not runtime files.
 
-Consumes Danish emergency-service RSS feeds, provides incident summary sensors,
-and supports timed rapid polling. Published locations are replacement examples.
-
-- [Package YAML](packages/odin_feedparser/odin_feedparser.yaml)
-- [Installation, dependencies, and example values](packages/odin_feedparser/odin_feedparser.README.md)
-- [Required Jinja macros](custom_templates/odin.jinja)
+Configure the Danish emergency-service RSS feeds in Feedparser first. The YAML
+includes commented examples for Aarhus and Odense. The summary sensors count
+incidents over 24 hours. The example card and rapid polling use 48 hours.
+To show the full text of unfamiliar incident types, follow the
+[existing card update instructions](packages/odin_feedparser/odin_feedparser.reference.md#updating-an-existing-markdown-card).
 
 ## Custom templates and dashboards
 
@@ -247,6 +250,7 @@ are not loaded by the Home Assistant `python_script` integration.
 | [hass-backup-unpack.py](utils/hass-backup-unpack.py) | Local checkout or scripts folder | List/extract backup archives; Python 3.10+, `securetar` for extraction | No HA YAML; [CLI examples in header](utils/hass-backup-unpack.py) |
 | [find-unused-sensors.py](utils/find-unused-sensors.py) | Local checkout or scripts folder | Find sensor definitions lacking static references; Python 3.10+ and PyYAML | No HA YAML; [CLI options in header](utils/find-unused-sensors.py) |
 | [ha-include-check.py](utils/ha-include-check.py) | Local checkout, or `/config/utils/ha-include-check.py` for a HA shell | Detect missing include targets and report unreferenced files; Python 3.6+, standard library | No HA YAML; [examples and limitations below](#check-include-references-before-maintenance) |
+| [zone-registration-statistics.py](utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` | Read a Zone Registration CSV and print monthly and yearly totals as JSON using Python 3.9+ | `python utils/zone-registration-statistics.py --file visits.csv` |
 
 The utilities run from a terminal on Windows or Linux. Install PyYAML in your
 chosen Python environment (`python -m pip install PyYAML`); install `securetar`

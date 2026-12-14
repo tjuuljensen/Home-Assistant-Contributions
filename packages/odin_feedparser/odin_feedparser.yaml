@@ -6,6 +6,8 @@
 # -------
 # This package consumes ODIN RSS feeds from odin.dk using the Feedparser custom
 # integration and exposes normalized summary sensors for selected fire stations.
+# Unknown types retain their full summary text; Indsatsleder/ISL reports are excluded.
+# User guide: odin_feedparser.README.md, beside this package.
 #
 # The summary sensors are intended for:
 #
@@ -76,7 +78,7 @@
 #    # remove_station: Remove station name from report text.
 #    # hours_cutoff: How many hours to display.
 #    #}
-#   {% from 'odin.jinja' import odin_icon, odin_incident_regex %}
+#   {% from 'odin.jinja' import odin_icon, odin_report, odin_incident_regex %}
 #
 #   {% set header = 'Østjyllands Brandvæsen: Aarhus 🚨' %}
 #   {% set station = 'Aarhus' %}
@@ -113,17 +115,11 @@
 #     <tbody>
 #   {% for e in ns.filtered %}
 #       {% set summary = e.summary | default('', true) %}
-#       {% set report = summary %}
-#       {% if remove_station %}
-#         {% set report = report.rsplit('Station:', 1)[0] | trim %}
-#       {% endif %}
-#       {% if 'Førstemelding:' in report %}
-#         {% set report = report.rsplit('Førstemelding:', 1)[1] | trim %}
-#       {% endif %}
+#       {% set report = odin_report(summary, remove_station) %}
 #       <tr>
 #         <td>{{ (e.published | as_datetime).strftime('%a %H:%M') }}</td>
 #         <td>{{ odin_icon(summary) }}</td>
-#         <td>{{ report }}</td>
+#         <td>{{ report | e }}</td>
 #       </tr>
 #   {% endfor %}
 #     </tbody>
@@ -410,27 +406,27 @@ template:
 # Feedparser source sensors
 ################################################################################
 
-sensor:
-  - platform: feedparser
-    name: ODIN Østjyllands Brandvæsen Feed
-    feed_url: "http://odin.dk/rss/RSS.aspx?beredskabsID=1212"
-    local_time: true
-    scan_interval:
-      minutes: 15
-    inclusions:
-      - title
-      - summary
-      - published
-    date_format: "%Y-%m-%d %H:%M:%S%z"
-
-  - platform: feedparser
-    name: ODIN Beredskab Fyn Feed
-    feed_url: "http://odin.dk/rss/RSS.aspx?beredskabsID=1207"
-    local_time: true
-    scan_interval:
-      minutes: 15
-    inclusions:
-      - title
-      - summary
-      - published
-    date_format: "%Y-%m-%d %H:%M:%S%z"
+# sensor:
+#   - platform: feedparser
+#     name: ODIN Østjyllands Brandvæsen Feed
+#     feed_url: "http://odin.dk/rss/RSS.aspx?beredskabsID=1212"
+#     local_time: true
+#     scan_interval:
+#       minutes: 15
+#     inclusions:
+#       - title
+#       - summary
+#       - published
+#     date_format: "%Y-%m-%d %H:%M:%S%z"
+#
+#   - platform: feedparser
+#     name: ODIN Beredskab Fyn Feed
+#     feed_url: "http://odin.dk/rss/RSS.aspx?beredskabsID=1207"
+#     local_time: true
+#     scan_interval:
+#       minutes: 15
+#     inclusions:
+#       - title
+#       - summary
+#       - published
+#     date_format: "%Y-%m-%d %H:%M:%S%z"

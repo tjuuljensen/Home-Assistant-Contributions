@@ -33,8 +33,14 @@
  #
  #############################################################################}
 
+{# Shared exclusions apply to cards, summary sensors, and rapid polling. #}
+{%- macro odin_excluded_report_regex() -%}
+\bindsatsleder|\bisl\b
+{%- endmacro -%}
+
+{# Keep the existing card API; allow unknown types except explicit exclusions. #}
 {%- macro odin_incident_regex() -%}
-brand|brandalarm|redning|redn\.|drukne|forurening|fuh|gas|fly
+\A(?![\s\S]*(?:{{ odin_excluded_report_regex() }}))[\s\S]*
 {%- endmacro -%}
 
 {%- macro odin_event_keys(entity_id, station='', hours_cutoff=48,
@@ -47,11 +53,11 @@ brand|brandalarm|redning|redn\.|drukne|forurening|fuh|gas|fly
     {%- set summary = event.summary | default('', true) -%}
     {%- set published_ts = event.published | default('', true) | as_timestamp(0) -%}
     {%- set station_match = summary is search('(?i)(' ~ station ~ ')') -%}
-    {%- set include_match = summary is search('(?i)(' ~ odin_incident_regex() ~ ')') -%}
     {%- set exclude_match = exclude_report_regex | trim != ''
           and summary is search('(?i)(' ~ exclude_report_regex ~ ')') -%}
     {%- if published_ts > cutoff_ts
-          and station_match and include_match and not exclude_match -%}
+          and station_match and not exclude_match
+          and summary is search('(?i)(' ~ odin_incident_regex() ~ ')') -%}
       {%- set key = [
             event.published | default('', true),
             event.title | default('', true),
@@ -84,7 +90,10 @@ brand|brandalarm|redning|redn\.|drukne|forurening|fuh|gas|fly
 {%- endmacro -%}
 
 {%- macro odin_icon(summary='') -%}
-  {%- set s = summary | default('', true) | lower -%}
+  {%- set report = summary | default('', true) -%}
+  {# Classify the first report without station names influencing the icon. #}
+  {%- set report = report.rsplit('Station:', 1)[0] -%}
+  {%- set s = report.rsplit('Førstemelding:', 1)[-1] | lower -%}
   {%- if 'brandalarm' in s -%}
     🔔
   {%- elif 'brand' in s -%}
@@ -104,6 +113,18 @@ brand|brandalarm|redning|redn\.|drukne|forurening|fuh|gas|fly
   {%- else -%}
     🚨
   {%- endif -%}
+{%- endmacro -%}
+
+{%- macro odin_report(summary='', remove_station=true) -%}
+  {%- set summary = summary | default('', true) -%}
+  {%- set report = summary -%}
+  {%- if remove_station -%}
+    {%- set report = report.rsplit('Station:', 1)[0] | trim -%}
+  {%- endif -%}
+  {%- if 'Førstemelding:' in report -%}
+    {%- set report = report.rsplit('Førstemelding:', 1)[1] | trim -%}
+  {%- endif -%}
+  {{- summary if odin_icon(summary) == '🚨' else report -}}
 {%- endmacro -%}
 
 {%- macro odin_event_count(entity_id, station='', hours_cutoff=24) -%}
