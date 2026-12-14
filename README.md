@@ -12,7 +12,6 @@ resources simplify configuration and maintenance tasks.
 - [Custom templates and dashboards](#custom-templates-and-dashboards)
 - [Home Assistant Python scripts](#home-assistant-python-scripts)
 - [Command-line utilities](#command-line-utilities)
-- [External integrations](#external-integrations)
 - [Installation & Usage](#installation--usage)
 - [Contributing](#contributing)
 - [License](#license)
@@ -314,23 +313,6 @@ includes, validate Home Assistant configuration semantics, or support
 `!include_dir_named` / `!include_dir_list`. Commented directives, quoted paths,
 and inline comments can produce misleading results. Run Home Assistant's own
 configuration check before reloading or restarting.
-
-## External integrations
-
-### Garmin LiveTrack integration (external, testing)
-
-> **Status**: In testing. It is not currently presented as a production-ready contribution.
-
-The former Garmin LiveTrack package has been removed from this repository. The
-current implementation is maintained separately in
-[`tjuuljensen/ha-garmin-livetrack`](https://github.com/tjuuljensen/ha-garmin-livetrack).
-Follow that repository's documentation for current installation and testing
-instructions.
-
-- **Purpose**: Integrates Garmin LiveTrack data into Home Assistant by monitoring
-  LiveTrack sessions and exposing activity details.
-- **Testing**: Expect incomplete behavior and breaking changes while the external
-  repository is being validated.
 
 ## Installation & Usage
 
