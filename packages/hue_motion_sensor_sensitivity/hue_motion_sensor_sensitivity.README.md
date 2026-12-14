@@ -9,6 +9,13 @@ daylight thresholds, schedules and motion timeouts alone.
 **Upgrading from 1.x?** Read [Upgrade and rollback](#upgrade-and-rollback)
 before restarting. Existing 2.x registrations carry over.
 
+Select a motion sensor to see its bridge and current sensitivity. Choose a
+new level, then press **Apply sensitivity** to save it on the bridge.
+
+![Hue motion sensitivity card showing the bedroom sensor set to High, with controls to apply a change or refresh the settings](images/hue_motion_sensitivity.png)
+
+[Install the package](#installation) or [copy the dashboard cards](#suggested-lovelace-layout).
+
 ## Compatibility
 
 Version 2.3 removes the two-bridge limit. The hardware checks below cover
@@ -99,6 +106,11 @@ one physical motion sensor that the package can read.
 **Saved bridges** lists every registered bridge. Selecting one recalls its IP.
 **Registered bridges** shows the names until the list exceeds the 255-character
 helper limit, then shows the count. The full selector stays available.
+
+![Hue Bridge setup with Hue Bridge 1 selected, its IP masked and two registered bridges listed](images/hue_bridge_setup.png)
+
+The sensitivity screenshots use **Hue Hub 1** as a [local name](#rename-a-saved-bridge)
+for **Hue Bridge 1**. Both names refer to the same registration.
 
 The IP is a setup field. Typing in it cannot change the saved address or key.
 The helper checks the bridge ID before pairing. It verifies a matching motion
@@ -215,9 +227,17 @@ entities:
     name: Registered bridges
 ```
 
-Keep this card for daily use. Selecting a sensor reads its current level.
-Choosing a level alone does not write it. Refresh after changing a setting in
-the Hue app or if sensors were unavailable at startup.
+Keep this card for daily use. **New sensitivity** lists only the levels
+supported by the selected sensor. The kitchen sensor offers three levels.
+The bedroom sensor also offers **Very low** and **Very high**.
+
+| Kitchen · Three levels | Bedroom · Five levels |
+| --- | --- |
+| ![Kitchen sensor with Low, Medium and High available and Medium selected](images/hue_motion_sensitivity_3_levels.png) | ![Bedroom sensor with five levels from Very low to Very high and High selected](images/hue_motion_sensitivity_5_levels.png) |
+
+Choosing a level leaves the sensor unchanged until you press **Apply sensitivity**.
+Use **Refresh sensors and settings** after a change in the Hue app or if
+sensors were unavailable at startup.
 
 ```yaml
 type: entities

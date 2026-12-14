@@ -12,6 +12,7 @@
 !packages/battery_alert/
 !packages/copy_move_todo_list
 !packages/hue_motion_sensor_sensitivity/
+!packages/hue_motion_sensor_sensitivity/images/
 !packages/pollen_denmark/
 !packages/pollen_denmark/images/
 !packages/zone_registration/
