@@ -18,19 +18,19 @@ new level, then press **Apply sensitivity** to save it on the bridge.
 
 ## Compatibility
 
-Version 2.3 removes the two-bridge limit. The hardware checks below cover
-earlier versions. A successful read does not verify that a bridge accepts
-sensitivity changes.
+Version 2.3.3 read the sensitivity of all six indoor motion sensors across
+two Hue Bridges. For each of the two sensor models, the tester changed the
+sensitivity in Home Assistant and confirmed the new setting in the Hue app.
 
 | Device or feature | Evidence so far | Still to verify |
 | --- | --- | --- |
-| Hue Bridge V2 (BSB002, square) | Version 2.1 read three-level and five-level sensors | Registration, read and write with this version |
-| Hue Bridge Pro (BSB003) | Uses HTTPS, as required by the Pro | Community test of registration, read and write |
-| Hue indoor motion sensor (SML001) | Sensitivity readable with version 2.1 | Registration and writes with version 2.2 |
-| Hue indoor motion sensor (SML003) | Sensitivity readable with version 2.1 | Registration and writes with version 2.2 |
-| Hue outdoor motion sensor (SML002) | Untested | Community test of discovery, read and write |
-| Hue outdoor motion sensor (SML004) | Untested | Community test of discovery, read and write |
-| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Uses a Bridge Pro and three or four compatible lights. No separate motion sensor is needed. | Unsupported in 2.3.2 |
+| Hue Bridge V2 (BSB002, square) | Two bridges tested with existing registrations | Fresh registration with 2.3.3 and setups with three or more bridges |
+| Hue Bridge Pro (BSB003) | Untested with this package | Registration, reading and changing sensitivity on a physical sensor |
+| Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
+| Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
+| Hue outdoor motion sensor (SML002) | Untested with this package | Discovery, reading and changing sensitivity |
+| Hue outdoor motion sensor (SML004) | Untested with this package | Discovery, reading and changing sensitivity |
+| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Unsupported. The package requires a physical motion sensor. | Not applicable |
 
 ### Requirements
 
