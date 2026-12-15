@@ -10,6 +10,7 @@
 # Author: Torsten Juul-Jensen
 #
 # Changelog
+# 2.3.4 (2026-12-15) Confirm removal of one local registration and refresh selectors.
 # 2.3.3 (2026-12-14) Accept either Hue Hub or Hue Bridge with the saved number.
 # 2.3.2 (2026-12-14) Follow Hue names or save a local name for a registered bridge.
 # 2.3.1 (2026-12-14) Use Hue Bridge names and Register bridge throughout setup.
@@ -74,6 +75,9 @@ shell_command:
     {% else %}
     --refresh-names
     {% endif %}
+  hue_motion_sensor_remove_bridge: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py
+    --remove --target-b64 '{{ removal | to_json | base64_encode }}'
   hue_hub_register_user: >-
     python3 /config/utils/hue-motion-sensor-hub-data.py
     --target-b64 '{{ motion_target | to_json | base64_encode }}'
@@ -243,21 +247,58 @@ script:
             {{ dict(name=states('input_select.hue_hubs'), ip=states('input_text.hue_hub_ip'),
                     use_hue=true) }}
 
+  hue_motion_sensor_remove_bridge:
+    alias: 'Hue motion sensor: Remove bridge'
+    description: Forget one local registration without revoking Hue access or removing the integration.
+    icon: mdi:link-off
+    mode: single
+    fields:
+      bridge:
+        name: Saved bridge
+        description: Use the permanent number, for example Hue Bridge 2. The setup card uses selected.
+        required: true
+        selector:
+          text:
+      confirm:
+        name: Confirm local removal
+        required: true
+        selector:
+          boolean:
+    sequence:
+      - if: "{{ bridge is not string or confirm is not sameas true }}"
+        then:
+          - stop: Specify the bridge and explicitly confirm local removal.
+            error: true
+      # Capture the setup selection before queuing. Numbered calls ignore the dashboard.
+      - action: script.hue_motion_sensors_fill_hue_sensor_input_select
+        data:
+          removal: >-
+            {{ dict(bridge=bridge, confirm=true, name=states('input_select.hue_hubs'),
+                    ip=states('input_text.hue_hub_ip')) if bridge == 'selected'
+               else dict(bridge=bridge, confirm=true) }}
+
   hue_motion_sensors_fill_hue_sensor_input_select:
     alias: 'Hue motion sensor: Refresh sensors and settings'
     sequence:
-      - action: shell_command.hue_motion_sensor_refresh_bridge_names
-        data:
-          name_edit: "{{ name_edit | default(none) }}"
-        response_variable: result
+      - if: "{{ removal is defined }}"
+        then:
+          - action: shell_command.hue_motion_sensor_remove_bridge
+            data:
+              removal: "{{ removal }}"
+            response_variable: result
+        else:
+          - action: shell_command.hue_motion_sensor_refresh_bridge_names
+            data:
+              name_edit: "{{ name_edit | default(none) }}"
+            response_variable: result
       - if: "{{ result.returncode != 0 }}"
         then:
           - action: persistent_notification.create
             data:
-              title: Hue Bridge names
+              title: Hue Bridge setup
               notification_id: hue_motion_sensor_bridge_names
               message: "{{ result.stderr or 'Check the Python helper installation.' }}"
-          - stop: Bridge names could not be updated. Check notifications.
+          - stop: Bridge setup failed. Check notifications.
             error: true
       - variables:
           refreshed: "{{ result.stdout | from_json }}"
@@ -272,9 +313,11 @@ script:
             {% endif %}
           sensors: >-
             {% set hue = integration_entities('hue') %}
+            {% set entries = hubs | map(attribute='entry') | list %}
             {% set ns = namespace(ids=[]) %}
             {% for item in states.binary_sensor if item.entity_id in hue
-               and item.attributes.get('device_class') == 'motion' and has_value(item.entity_id) %}
+               and item.attributes.get('device_class') == 'motion' and has_value(item.entity_id)
+               and config_entry_id(item.entity_id) in entries %}
               {% set links = device_attr(item.entity_id, 'connections') or [] %}
               {% if links | selectattr('0', 'eq', 'zigbee') | list | count == 1 %}
                 {% set ns.ids = ns.ids + [item.entity_id] %}
@@ -301,7 +344,23 @@ script:
               entity_id: input_select.hue_hubs
             data:
               option: "{{ keep[0] }}"
-      - if: "{{ name_edit is defined }}"
+      - if: "{{ refreshed.removed is defined }}"
+        then:
+          - if: "{{ not hubs }}"
+            then:
+              - action: input_text.set_value
+                target:
+                  entity_id: input_text.hue_hub_ip
+                data:
+                  value: ""
+          - action: persistent_notification.create
+            data:
+              title: Hue Bridge removed locally
+              notification_id: hue_motion_sensor_registration_error
+              message: >-
+                Removed {{ refreshed.removed }} from this package only.
+                Other registrations and the Philips Hue integration are unchanged.
+      - if: "{{ name_edit is defined or (refreshed.removed is defined and not keep) }}"
         then:
           - action: input_text.set_value
             target:
@@ -336,7 +395,7 @@ script:
         then:
           - action: script.hue_motion_sensor_refresh_selection
             data:
-              preserve_edit: "{{ name_edit is defined }}"
+              preserve_edit: "{{ name_edit is defined or refreshed.removed is defined }}"
     mode: queued
     icon: mdi:playlist-plus
 

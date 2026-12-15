@@ -104,8 +104,12 @@ If the hallway lights come on too easily, try lowering the motion sensitivity.
 Keep the sensor paired with its Hue Bridge and adjust it from a Home Assistant
 dashboard or automation. You don't need a separate Zigbee coordinator.
 
-Version 2.3.3 was tested with two Hue Bridges. The package has no fixed
-bridge limit. You can [give each bridge a local name](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#rename-a-saved-bridge)
+**Current version 2.3.4** adds [Remove bridge](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#remove-a-saved-bridge).
+After confirmation, you can remove one local registration even if the bridge
+is offline. Other registrations and the Philips Hue integration stay intact.
+
+The package has no fixed bridge limit. You can
+[give each bridge a local name](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#rename-a-saved-bridge)
 or use the name from the Hue app. Hue Bridge Pro remains untested.
 
 Check the [compatibility matrix](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#compatibility)

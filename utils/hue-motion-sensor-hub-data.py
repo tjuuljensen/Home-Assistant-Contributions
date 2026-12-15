@@ -6,12 +6,13 @@ Inputs: base64 JSON with one sensor for read/set or Hue Bridge candidates for re
 Use --diagnose for an anonymous GET-only summary of all registered bridges.
 Outputs: JSON sensor data or public bridge labels. Diagnostics omit credentials.
 Registration creates a Hue user and saves a private file in /config/data.
-Name refresh and local aliases update only that file.
+Name refresh, local aliases and confirmed removal update only that file.
 Only --set changes a sensor, using the Hue v1 API and a fresh Zigbee ID match.
 Requires Python 3.9+, a writable configuration directory and a local Hue Bridge.
 Author: Torsten Juul-Jensen
-Version: 2.3.3
+Version: 2.3.4
 Changelog:
+    2.3.4: Forget one confirmed local registration, even when its bridge is offline.
     2.3.3: Allow a bridge's own Hue Hub or Hue Bridge number as a display name.
     2.3.2: Refresh Hue names and save local aliases without pairing again.
     2.3.1: Display Hue Bridge names while preserving saved registrations and renewal aliases.
@@ -41,7 +42,7 @@ import tempfile
 from urllib.parse import quote
 
 
-VERSION = "2.3.3"
+VERSION = "2.3.4"
 ZIGBEE_ADDRESS = r"(?:[a-fA-F0-9]{2}:){7}[a-fA-F0-9]{2}"
 REGISTRY = Path("/config/data/hue-motion-sensitivity.json")
 LEVELS = {
@@ -230,10 +231,40 @@ def update_names(bridges: dict, edit: str | None = None) -> dict:
                 else:
                     failed += 1
     commit_bridges(bridges, updated)
+    return bridge_result(before, updated, failed)
+
+
+def bridge_result(before: dict, updated: dict, failed: int = 0) -> dict:
+    """Let the dashboard follow a surviving bridge even if its display label changed."""
     rows = public_bridges(updated)
     for row in rows:
         row["previous_name"] = before[row["entry"]]
     return {"bridges": rows, "failed": failed}
+
+
+def remove_bridge(bridges: dict, encoded: str) -> dict:
+    """Forget exactly one local registration. Never contact or revoke access on Hue."""
+    try:
+        target = json.loads(base64.b64decode(encoded, validate=True))
+    except ValueError:
+        target = None
+    if not isinstance(target, dict) or target.get("confirm") is not True:
+        raise BridgeError("Confirm local removal with confirm: true.")
+    before = display_names(bridges)
+    label = target.get("bridge")
+    if label == "selected":
+        matches = [key for key, name in before.items() if name == target.get("name")]
+        if len(matches) != 1 or bridges[matches[0]]["ip"] != target.get("ip"):
+            raise BridgeError("Select a saved bridge and leave its recalled IP unchanged.")
+    else:
+        matches = [key for key, row in bridges.items()
+                   if label in (row["name"], bridge_label(row["name"]))]
+        if len(matches) != 1:
+            raise BridgeError("Specify a saved bridge by permanent number, for example Hue Bridge 2.")
+    updated = bridges.copy()
+    removed = updated.pop(matches[0])
+    commit_bridges(bridges, updated)
+    return {**bridge_result(before, updated), "removed": bridge_label(removed["name"])}
 
 
 def request(bridge: dict, method: str, suffix: str, payload: dict | None = None):
@@ -483,7 +514,7 @@ def diagnose(bridges: dict) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--version", action="version", version=VERSION)
-    parser.add_argument("--target-b64", help="Base64 JSON sensor target, bridge name edit or registration candidates")
+    parser.add_argument("--target-b64", help="Base64 JSON sensor target, bridge edit, removal or registration candidates")
     parser.add_argument("--renew", metavar="BRIDGE_NAME",
                         help="Explicitly replace only this bridge's access with --register")
     actions = parser.add_mutually_exclusive_group(required=True)
@@ -491,6 +522,7 @@ def main(argv: list[str] | None = None) -> int:
                          help="Check all registered bridges over HTTPS without changing settings")
     actions.add_argument("--refresh-names", action="store_true", help="Cache Hue Bridge names using HTTPS GET")
     actions.add_argument("--rename", action="store_true", help="Save a local alias or resume using the Hue name")
+    actions.add_argument("--remove", action="store_true", help="Forget a local bridge with a confirmed target")
     actions.add_argument("--list", action="store_true", help="List registered bridges without keys")
     actions.add_argument("--register", metavar="IP", help="Identify and add a new bridge by IP")
     actions.add_argument("--read", action="store_true", help="Read the selected motion sensor")
@@ -504,6 +536,8 @@ def main(argv: list[str] | None = None) -> int:
             return diagnose(bridges)
         if args.list:
             result = public_bridges(bridges)
+        elif args.remove:
+            result = remove_bridge(bridges, args.target_b64 or "")
         elif args.refresh_names or args.rename:
             result = update_names(bridges, (args.target_b64 or "") if args.rename else None)
         elif args.register is not None:

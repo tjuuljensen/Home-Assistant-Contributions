@@ -1,5 +1,9 @@
 # Hue motion sensor sensitivity
 
+**Current version 2.3.4** adds [Remove bridge](#remove-a-saved-bridge).
+After confirmation, the package forgets one saved bridge, even if it is
+offline. Other registrations and the Philips Hue integration stay intact.
+
 Keep the sensor paired with its Hue Bridge. Use the dashboard to check and
 change motion sensitivity, or call a script for a particular sensor from an
 automation. No extra Zigbee coordinator or custom dashboard card is required.
@@ -18,13 +22,13 @@ new level, then press **Apply sensitivity** to save it on the bridge.
 
 ## Compatibility
 
-Version 2.3.3 read the sensitivity of all six indoor motion sensors across
-two Hue Bridges. For each of the two sensor models, the tester changed the
-sensitivity in Home Assistant and confirmed the new setting in the Hue app.
+Home Assistant read the sensitivity of six indoor sensors across two Hue Bridges.
+For both indoor sensor models, the Hue app confirmed the changes made in
+Home Assistant.
 
 | Device or feature | Evidence so far | Still to verify |
 | --- | --- | --- |
-| Hue Bridge V2 (BSB002, square) | Two bridges tested with existing registrations | Fresh registration with 2.3.3 and setups with three or more bridges |
+| Hue Bridge V2 (BSB002, square) | Two bridges with existing registrations | Fresh registration and setups with three or more bridges |
 | Hue Bridge Pro (BSB003) | Untested with this package | Registration, reading and changing sensitivity on a physical sensor |
 | Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
@@ -70,7 +74,7 @@ entity ID below. The result should be true. The check does not contact the bridg
 1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
    in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
    under the existing `homeassistant:` key if you use that directory layout.
-2. Install both files from the same version.
+2. Install the version 2.3.4 YAML package and Python helper together.
 
    | File | Destination |
    | --- | --- |
@@ -153,10 +157,43 @@ ambiguous names fall back to **Hue Bridge 1**, **Hue Bridge 2** and so on.
 A local name takes priority over a conflicting Hue name. Use the IP to tell
 identical Hue names apart.
 
-Version 2.3.3 accepts both numbered spellings for the same registration.
+Since version 2.3.3, the package accepts both numbered spellings for the same registration.
 For example, select **Hue Bridge 2**, enter `Hue Hub 2` under **New local name**
 and press **Save local name**. The number stays 2 for renewal. A different
 number is rejected for a local name and ignored when reported by Hue.
+
+## Remove a saved bridge
+
+Version 2.3.4 can forget one registration even when the bridge is offline.
+Back up the private registration file before removal. This clears the package's
+saved IP, name and key for that bridge. The Philips Hue integration, devices,
+Hue app settings and access on the bridge stay unchanged. Removal does not
+revoke the API key.
+
+1. Choose the bridge under **Saved bridges**. Check **Setup status** and leave
+   the recalled **Bridge IP** unchanged.
+2. Press **Remove bridge** and confirm. Check the notification and remaining
+   registrations. The daily selector lists available sensors on saved bridges.
+3. After the last removal, **Registered bridges** shows **None registered**.
+   The IP clears and sensitivity is unavailable until you register a bridge.
+
+For a script call, use the permanent number from **Setup status** even if you
+renamed the bridge. This example removes bridge 2 regardless of dashboard
+selection. Check the number before running it. A later registration can reuse
+a vacant number, so do not schedule or automatically retry removal.
+
+```yaml
+action: script.hue_motion_sensor_remove_bridge
+data:
+  bridge: Hue Bridge 2
+  confirm: true
+```
+
+Other bridges keep their numbers, aliases and credentials. If two Hue names
+were identical, the remaining bridge can now display its Hue name. To undo
+removal, [register the bridge again](#register-your-hue-bridges) and reapply
+any local name. To recover the exact previous registrations, restore a private
+backup only if it is still current for every other bridge, then refresh.
 
 ## Read-only compatibility report
 
@@ -198,7 +235,7 @@ and whether you restored the original one.
 
 ## Suggested Lovelace layout
 
-Use **Hue Bridge setup** to register or rename a bridge and recall a
+Use **Hue Bridge setup** to register, rename or remove a bridge and recall a
 saved IP. You can remove the card after setup. The selected motion sensor only affects the
 sensitivity card.
 
@@ -225,6 +262,18 @@ entities:
   - type: simple-entity
     entity: input_text.hue_hubs
     name: Registered bridges
+  - type: button
+    name: Remove bridge
+    icon: mdi:link-off
+    action_name: Remove
+    tap_action:
+      action: perform-action
+      perform_action: script.hue_motion_sensor_remove_bridge
+      data:
+        bridge: selected
+        confirm: true
+      confirmation:
+        text: Remove the selected bridge from this package only?
 ```
 
 Keep this card for daily use. **New sensitivity** lists only the levels
@@ -342,35 +391,41 @@ The unencrypted file `/config/data/hue-motion-sensitivity.json` contains
 bridge keys. The helper creates it with owner-only permissions on Linux.
 Protect the file and backups. Never publish them or place the file in
 `www`. If you remove and recreate a Hue integration entry, its identifier
-can change. Back up the private file and register again with a fresh file
-if the old entry prevents pairing. Repeat for every bridge in that case.
+can change. [Remove the old registration](#remove-a-saved-bridge) if it
+prevents pairing, then register that bridge again.
 
 ## Upgrade and rollback
 
-From 2.3.2, update the helper and package together. Only the Python helper's
-behavior changed. The existing dashboard controls work without a restart.
-Before rolling back to 2.3.2, choose **Use Hue app name** for any numbered
-local names. Its helper rejects files containing those local names.
+### Upgrade from 2.x to 2.3.4
 
-For an upgrade from an earlier version, back up the private file, replace the package and helper
-together, check configuration and restart Core. Add the three name controls
-from the setup card above. No new registration is needed. The first refresh
-caches Hue names in the existing private file. Review any automations that
-compare bridge names as text. Entity IDs and numbered renewal labels stay
-the same. To return to 2.3.0 or 2.3.1, restore both older files, remove the
-three name controls and restart. Those versions ignore the optional name
-fields.
+1. Back up the private registration file. Install the matching 2.3.4 YAML
+   and Python files, check the configuration and restart Core. Existing
+   registrations carry over.
+2. Add **Remove bridge** and its confirmation dialog from the
+   [setup card](#suggested-lovelace-layout). If upgrading from 2.3.1 or
+   earlier, also add the three name controls. From 2.2 or earlier, include
+   **Saved bridges** if missing.
+3. Refresh and check the saved bridges. If upgrading from 2.3.1 or earlier,
+   the first refresh caches Hue names. Review automations that compare
+   bridge names as text. Entity IDs and numbered renewal labels stay the same.
 
-When upgrading from 2.0 through 2.2, back up the private registration file
-before adding more bridges. Replace the YAML and Python files together, check
-configuration and restart Core. Existing registrations carry over. Add the
-**Saved bridges** row from the setup card if your dashboard lacks it.
+### Roll back to an earlier 2.x version
 
-Versions through 2.2 reject a file with bridge numbers above 2. To roll back,
-restore both previous files and the matching registration backup, check
-configuration and restart. Keep the newer file private for a later upgrade.
+Remove the **Remove bridge** button. Rolling back the code does not restore
+[removed registrations](#remove-a-saved-bridge). Before replacing the files,
+check the requirements for your target version.
 
-For a 1.x upgrade, follow these steps.
+- **2.3.3** accepts the current registration format.
+- **2.3.2** rejects numbered local names. Choose **Use Hue app name** for
+  those bridges before rolling back.
+- **2.3.0 or 2.3.1** ignore optional name fields. Remove the three name controls.
+- **2.0 through 2.2** reject bridge numbers above 2. Keep the newer file
+  private and restore a compatible registration backup if needed.
+
+Restore the matching older YAML and helper, check the configuration and
+restart Core.
+
+### Upgrade from 1.x
 
 1. Record your original sensitivity levels and back up the old package,
    helper and Home Assistant configuration privately. Pause automations
