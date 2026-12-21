@@ -1,20 +1,22 @@
 # Hue motion sensor sensitivity
 
-**Current version 2.3.4** adds [Remove bridge](#remove-a-saved-bridge).
-After confirmation, the package forgets one saved bridge, even if it is
-offline. Other registrations and the Philips Hue integration stay intact.
+**Version 2.5.0** lets you adjust a physical Hue motion sensor or a
+[MotionAware area](#adjust-a-motionaware-area) from a Home Assistant dashboard
+or automation. On a Hue Bridge Pro, you can change an area's convenience
+sensitivity for everyday lighting while keeping its security sensitivity
+unchanged. Security changes require an explicit choice.
 
-Keep the sensor paired with its Hue Bridge. Use the dashboard to check and
-change motion sensitivity, or call a script for a particular sensor from an
-automation. No extra Zigbee coordinator or custom dashboard card is required.
-This changes the sensor setting for everyone using the bridge. It leaves
-daylight thresholds, schedules and motion timeouts alone.
+Keep your devices paired with Hue. You need no extra Zigbee coordinator or
+custom dashboard card. Changes apply on the bridge for everyone using the
+sensor or area. Daylight thresholds, schedules and motion timeouts stay the same.
 
 **Upgrading from 1.x?** Read [Upgrade and rollback](#upgrade-and-rollback)
 before restarting. Existing 2.x registrations carry over.
 
-Select a motion sensor to see its bridge and current sensitivity. Choose a
-new level, then press **Apply sensitivity** to save it on the bridge.
+Select a physical sensor, choose a level and press **Apply sensitivity**.
+The screenshots show the earlier physical sensor and setup cards. Use the
+[current dashboard YAML](#suggested-lovelace-layout) for the combined sensor
+and area selector, separate MotionAware controls and bridge removal.
 
 ![Hue motion sensitivity card showing the bedroom sensor set to High, with controls to apply a change or refresh the settings](images/hue_motion_sensitivity.png)
 
@@ -22,27 +24,34 @@ new level, then press **Apply sensitivity** to save it on the bridge.
 
 ## Compatibility
 
-Home Assistant read the sensitivity of six indoor sensors across two Hue Bridges.
-For both indoor sensor models, the Hue app confirmed the changes made in
-Home Assistant.
+On two Hue Bridge V2 units, Home Assistant read six indoor sensors. The Hue
+app confirmed sensitivity changes for both indoor sensor models.
 
 | Device or feature | Evidence so far | Still to verify |
 | --- | --- | --- |
 | Hue Bridge V2 (BSB002, square) | Two bridges with existing registrations | Fresh registration and setups with three or more bridges |
-| Hue Bridge Pro (BSB003) | Untested with this package | Registration, reading and changing sensitivity on a physical sensor |
+| Hue Bridge Pro (BSB003) | Existing registration, firmware `2071675010`, API `1.78.0`. Six physical sensors and four MotionAware areas read on 2026-12-21. | Fresh registration, area-only installations and physical sensor writes on this bridge |
 | Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue outdoor motion sensor (SML002) | Untested with this package | Discovery, reading and changing sensitivity |
 | Hue outdoor motion sensor (SML004) | Untested with this package | Discovery, reading and changing sensitivity |
-| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Unsupported. The package requires a physical motion sensor. | Not applicable |
+| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Four areas matched to Home Assistant. All eight service levels readable, each with a maximum of 4. Independent writes and restoration verified on one area with both services enabled. | Disabled-service writes, dashboard buttons and Hue app confirmation |
+
+On 2026-12-21, the Home Assistant script changed convenience from **Low** to
+**Medium** and back while security stayed at **Medium**. It then changed
+security from **Medium** to **High** and back while convenience stayed at
+**Low**. Direct reads from the Bridge Pro confirmed each change and restoration.
+Both services remained enabled.
 
 ### Requirements
 
-- Use Home Assistant's Philips Hue integration and a physical motion sensor
-  with a motion binary sensor, a Hue config entry and a Zigbee connection
-  in the device registry. MotionAware areas, ZHA and Zigbee2MQTT are outside
-  this package's scope.
-- The bridge must provide the local Hue v1 HTTPS API, a `ZLLPresence` resource
+- Use Home Assistant's Philips Hue integration. Check that the motion binary
+  sensor for each device or area appears in Home Assistant. ZHA and
+  Zigbee2MQTT devices are outside this package's scope.
+- For MotionAware, set up the area in the Hue app on a Bridge Pro first.
+  The helper reads `/config/.storage/core.entity_registry` to match the
+  entity to a local Hue v2 service. It never edits the registry.
+- Physical sensors use the local Hue v1 HTTPS API, a `ZLLPresence` resource
   with the matching Zigbee address, and a `sensitivitymax` of 2 or 4.
   Registration matches the 16-digit Hue ID from `GET /api/config` to the
   parent bridge of a motion sensor in Home Assistant.
@@ -54,7 +63,7 @@ Home Assistant.
   `/config/data/` for registrations and name changes. It needs no Supervisor
   socket or curl.
 
-To check a sensor in the Home Assistant template editor, replace the example
+To check a physical sensor in the Home Assistant template editor, replace the example
 entity ID below. The result should be true. The check does not contact the bridge.
 
 ```jinja
@@ -65,7 +74,7 @@ entity ID below. The result should be true. The check does not contact the bridg
 {{ entity in integration_entities('hue') and has_value(entity)
    and state_attr(entity, 'device_class') == 'motion' and config_entry_id(entity) is not none
    and ids | selectattr('0', 'eq', 'hue') | map(attribute='1')
-   | select('match', '^[0-9a-fA-F]{16}$') | list | count == 1
+   | select('match', '^[0-9a-fA-F]{16}$') | list | count >= 1
    and links | selectattr('0', 'eq', 'zigbee') | list | count == 1 }}
 ```
 
@@ -74,7 +83,7 @@ entity ID below. The result should be true. The check does not contact the bridg
 1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
    in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
    under the existing `homeassistant:` key if you use that directory layout.
-2. Install the version 2.3.4 YAML package and Python helper together.
+2. Install the version 2.5.0 YAML package and Python helper together.
 
    | File | Destination |
    | --- | --- |
@@ -93,7 +102,8 @@ entity ID below. The result should be true. The check does not contact the bridg
 ## Register your Hue Bridges
 
 Each bridge must already be in the Philips Hue integration and have at least
-one physical motion sensor that the package can read.
+one readable physical motion sensor or MotionAware area. Skip registration
+for an already saved bridge. Use **Refresh sensors and settings** instead.
 
 1. Enter the first bridge's IP in **Bridge IP** and finish editing the field.
 2. Press the physical button on that bridge, then run **Register bridge**.
@@ -104,7 +114,8 @@ one physical motion sensor that the package can read.
    number for renewal. Existing bridges keep their numbers and keys. The
    package has no fixed bridge count limit.
 5. On the daily card, select a sensor from each bridge and check the displayed
-   bridge and level. To change it, choose a level and press **Apply sensitivity**.
+   bridge and level. For a physical sensor, choose a level and press **Apply
+   sensitivity**. For an area, follow [the area instructions](#adjust-a-motionaware-area).
    Confirm the setting in the Hue app. Apply the original level to undo it.
 
 **Saved bridges** lists every registered bridge. Selecting one recalls its IP.
@@ -117,8 +128,8 @@ The sensitivity screenshots use **Hue Hub 1** as a [local name](#rename-a-saved-
 for **Hue Bridge 1**. Both names refer to the same registration.
 
 The IP is a setup field. Typing in it cannot change the saved address or key.
-The helper checks the bridge ID before pairing. It verifies a matching motion
-sensor on that bridge before saving. An existing bridge, ambiguous match or
+The helper checks the bridge ID before pairing. It verifies a matching physical
+sensor or MotionAware area on that bridge before saving. An existing bridge, ambiguous match or
 failed verification leaves the saved registrations unchanged. Check the
 notification for the reason. A failed verification after the button press
 can leave a new application user on the bridge.
@@ -164,7 +175,7 @@ number is rejected for a local name and ignored when reported by Hue.
 
 ## Remove a saved bridge
 
-Version 2.3.4 can forget one registration even when the bridge is offline.
+You can remove one registration even when the bridge is offline.
 Back up the private registration file before removal. This clears the package's
 saved IP, name and key for that bridge. The Philips Hue integration, devices,
 Hue app settings and access on the bridge stay unchanged. Removal does not
@@ -207,7 +218,8 @@ python3 /config/utils/hue-motion-sensor-hub-data.py --diagnose
 ```
 
 The check uses the saved certificate fingerprint and makes only HTTPS GET
-requests to the Hue v1 configuration and sensor endpoints. It never pairs
+requests to the Hue v1 configuration and sensor endpoints and, on Bridge Pro,
+the v2 area and motion services. It never pairs
 a bridge, writes files or changes sensitivity. If registration did not
 complete, use the template check above and report the registration error
 separately. The diagnostic can only check bridges already saved by this package.
@@ -222,22 +234,30 @@ separately. The diagnostic can only check bridges already saved by this package.
   incomplete ranges, invalid identifiers and duplicate addresses. Each
   affected resource counts once. An empty sensor list means no physical
   motion resources were found.
+- On a Bridge Pro, compare `motionaware.areas` with the Hue app. Each area
+  counts once. Check `healthy` and `enabled`, then compare `readable`,
+  `enabled`, `missing_or_unsupported` and `maxima` for each service. A disabled
+  service may still have a readable level.
 - Exit code 0 means the bridge queries completed, even when individual
   sensors have issues. Exit code 1 means a registration or bridge query
-  failed. Other saved bridges are still checked. Writes are always untested.
+  failed. Other saved bridges are still checked. The report never tests writes.
 
 **Sharing results:** Share only the diagnostic JSON after reviewing it.
 It omits keys, fingerprints, network addresses, names and unique device
 identifiers. The models, versions and sensor counts are visible. Never
-share `--list`, `--read`, the registration file or a complete automation trace.
+share `--list`, `--read`, `--areas`, the registration file or a complete automation trace.
 If you also tested a change, report whether the Hue app showed the new level
 and whether you restored the original one.
 
 ## Suggested Lovelace layout
 
+In dashboard edit mode, choose **Add card > Manual** for each YAML block
+below. Paste the whole block and save. If your bridge is already registered,
+you only need the second card for daily use.
+
 Use **Hue Bridge setup** to register, rename or remove a bridge and recall a
-saved IP. You can remove the card after setup. The selected motion sensor only affects the
-sensitivity card.
+saved IP. You can remove the card after setup. The selected motion sensor only
+affects the sensitivity card.
 
 ```yaml
 type: entities
@@ -276,7 +296,7 @@ entities:
         text: Remove the selected bridge from this package only?
 ```
 
-Keep this card for daily use. **New sensitivity** lists only the levels
+Keep the vertical stack below for daily use. **New sensitivity** lists only the levels
 supported by the selected sensor. The kitchen sensor offers three levels.
 The bedroom sensor also offers **Very low** and **Very high**.
 
@@ -289,28 +309,138 @@ Use **Refresh sensors and settings** after a change in the Hue app or if
 sensors were unavailable at startup.
 
 ```yaml
-type: entities
-title: Hue motion sensitivity
-show_header_toggle: false
-entities:
-  - entity: input_select.motion_sensor_entities
-    name: Motion sensor
-  - entity: sensor.hue_motion_sensor_device_name
-    name: Device
-  - type: attribute
-    entity: sensor.hue_motion_sensor_hub_data
-    attribute: hub
-    name: Bridge
-  - type: attribute
-    entity: sensor.hue_motion_sensor_hub_data
-    attribute: level
-    name: Configured sensitivity
-  - entity: input_select.hue_motion_sensitivity
-    name: New sensitivity
-  - entity: script.hue_motion_sensor_write_config_to_sensor
-    name: Apply sensitivity
-  - entity: script.hue_motion_sensors_fill_hue_sensor_input_select
-    name: Refresh sensors and settings
+type: vertical-stack
+cards:
+  - type: entities
+    title: Hue motion sensitivity
+    show_header_toggle: false
+    entities:
+      - entity: input_select.motion_sensor_entities
+        name: Motion sensor or area
+      - entity: script.hue_motion_sensors_fill_hue_sensor_input_select
+        name: Refresh sensors and settings
+  - type: markdown
+    content: |-
+      {% set data = 'sensor.hue_motion_sensor_hub_data' %}
+      {% if not has_value(data) or state_attr(data, 'source_entity') != states('input_select.motion_sensor_entities') %}
+      {{ state_attr(data, 'error') or 'Select a sensor or refresh to read the bridge.' }}
+      {% else %}
+      **{{ state_attr(data, 'name') }}** on {{ state_attr(data, 'hub') }}
+      {% if state_attr(data, 'kind') == 'MotionAware' %}
+
+      Area {{ 'enabled' if state_attr(data, 'on') else 'disabled' }} · {{ state_attr(data, 'health') }}
+
+      | Service | Status | Current level |
+      | --- | --- | --- |
+      {% for key in ['convenience', 'security'] -%}
+      {% set item = state_attr(data, key) or {} -%}
+      | {{ key | title }} | {{ item.get('status', 'Unavailable') }} | {{ item.get('level', 'Unavailable') }} |
+      {% endfor %}
+      {% if not state_attr(data, 'writable') or not has_value(state_attr(data, 'source_entity')) %}
+      Read only. Check the motion entity, area health and both services in Hue, then refresh.
+      {% endif %}
+      {% endif %}
+      {% endif %}
+  - type: conditional
+    conditions:
+      - entity: sensor.hue_motion_target_type
+        state: Physical
+    card:
+      type: entities
+      show_header_toggle: false
+      entities:
+        - type: attribute
+          entity: sensor.hue_motion_sensor_hub_data
+          attribute: level
+          name: Configured sensitivity
+        - entity: input_select.hue_motion_sensitivity
+          name: New sensitivity
+        - entity: script.hue_motion_sensor_write_config_to_sensor
+          name: Apply sensitivity
+  - type: conditional
+    conditions:
+      - entity: sensor.hue_motion_target_type
+        state: MotionAware
+      - entity: input_select.hue_motion_convenience_sensitivity
+        state_not: Unavailable
+      - entity: input_select.hue_motion_security_sensitivity
+        state_not: Unavailable
+    card:
+      type: entities
+      show_header_toggle: false
+      entities:
+        - entity: input_select.hue_motion_convenience_sensitivity
+          name: New convenience sensitivity
+        - type: button
+          name: Apply convenience
+          action_name: Apply
+          tap_action:
+            action: perform-action
+            perform_action: script.hue_motion_sensor_write_config_to_sensor
+            data:
+              motion_service: convenience
+        - entity: input_select.hue_motion_security_sensitivity
+          name: New security sensitivity
+        - type: button
+          name: Apply security
+          action_name: Apply
+          tap_action:
+            action: perform-action
+            perform_action: script.hue_motion_sensor_write_config_to_sensor
+            data:
+              motion_service: security
+            confirmation:
+              text: Change security sensitivity for the selected MotionAware area?
+```
+
+## Adjust a MotionAware area
+
+1. Select the area's Hue motion entity under **Motion sensor or area**.
+   Check its name, bridge and health. Note both current levels before changing
+   either. The five settings run from **Very low** (0) through **Low** (1),
+   **Medium** (2) and **High** (3) to **Very high** (4).
+2. Choose **New convenience sensitivity** for everyday motion detection,
+   then **Apply convenience**. For security detection use **New security
+   sensitivity**, **Apply security** and confirm. Each button sends one
+   setting. The two selectors can hold separate unsaved edits.
+3. Check both current levels after applying. Confirm the result in Hue before
+   relying on it. To undo, reapply the recorded level to the same service.
+   If verification fails or both levels change, pause related automations,
+   refresh and inspect both settings in Hue before attempting another change.
+
+An enabled area can have a disabled service. Adjusting its saved level does
+not request activation. A disabled service may reject changes. The package
+never substitutes the other service. If the whole area is disabled, recovering
+or missing either supported range, the card shows the available readings only.
+Wait for healthy status and an available Home Assistant entity, then refresh.
+
+### If an area is missing or read-only
+
+1. Compare `motionaware.areas` in the [compatibility report](#read-only-compatibility-report)
+   with the Hue app. The report counts areas on the bridge. The selector
+   requires a matching motion entity in the Philips Hue integration.
+2. Check that the area's motion entity is enabled in Home Assistant. Press
+   **Refresh sensors and settings** after adding or renaming an area or
+   restoring connectivity. Refresh discards unsaved level selections.
+   A room motion group without a matching MotionAware service is excluded.
+3. If the area appears without controls, check its health and enabled state,
+   the availability of its motion entity and both service ranges. A readable
+   level alone does not mean that the service is enabled.
+
+### Use a MotionAware area in an automation
+
+For automations, replace the example entity with the area's binary sensor.
+Use `motion_service: convenience` or `motion_service: security`. Omitting the
+field on an area selects convenience. Security always requires an explicit
+choice. The dashboard confirmation applies only to its security button.
+For a physical sensor, omit `motion_service` entirely.
+
+```yaml
+action: script.hue_motion_sensor_set_sensitivity
+data:
+  entity_id: binary_sensor.hallway_motionaware
+  motion_service: convenience
+  sensitivity: medium
 ```
 
 ## Automation example
@@ -349,8 +479,13 @@ target different bridges. A request for the current level skips the write.
 
 ## Bridge data reader
 
-The helper finds the bridge by the entity's Hue configuration entry, then
-matches the motion resource by Zigbee address. Names can change or repeat.
+The helper finds the bridge by the entity's Hue configuration entry. For
+MotionAware it matches the entity's registered service ID to one area and
+checks the ownership of both linked services. The hub data sensor stores
+the area's ID as its state and reports `health`, `on`, `writable`, `convenience`
+and `security` as attributes. Each service has its own level and status.
+
+Physical sensors match by Zigbee address. Names can change or repeat.
 The dashboard sensor keeps its bridge-local numeric ID as its state and
 reports the selected entity, bridge label, current level, supported levels,
 model, firmware, configuration and motion state as attributes.
@@ -396,12 +531,16 @@ prevents pairing, then register that bridge again.
 
 ## Upgrade and rollback
 
-### Upgrade from 2.x to 2.3.4
+### Upgrade from 2.x to 2.5.0
 
-1. Back up the private registration file. Install the matching 2.3.4 YAML
+1. Back up the private registration file. Install the matching 2.5.0 YAML
    and Python files, check the configuration and restart Core. Existing
-   registrations carry over.
-2. Add **Remove bridge** and its confirmation dialog from the
+   registrations carry over on the same bridge. If you have replaced the
+   physical bridge, [register the new bridge](#register-your-hue-bridges).
+   Renewal only works for the original hardware.
+2. Replace the daily card with the [vertical stack](#suggested-lovelace-layout).
+   The previous card only controls physical sensors. If upgrading from
+   2.3.3 or earlier, add **Remove bridge** and its confirmation dialog from the
    [setup card](#suggested-lovelace-layout). If upgrading from 2.3.1 or
    earlier, also add the three name controls. From 2.2 or earlier, include
    **Saved bridges** if missing.
@@ -411,7 +550,10 @@ prevents pairing, then register that bridge again.
 
 ### Roll back to an earlier 2.x version
 
-Remove the **Remove bridge** button. Rolling back the code does not restore
+Pause automations targeting areas and restore any changed levels before
+rolling back. Restore the earlier daily card. Version **2.3.4** accepts the
+same registrations. For 2.3.3 or earlier, remove the **Remove bridge** button.
+Rolling back the code does not restore
 [removed registrations](#remove-a-saved-bridge). Before replacing the files,
 check the requirements for your target version.
 

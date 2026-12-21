@@ -1,7 +1,8 @@
 # hue_motion_sensor_sensitivity.yaml
-# Adjust physical Hue motion sensors without moving them off the Hue Bridge.
+# Adjust physical Hue sensors and separate MotionAware convenience and security levels.
 # Enter the bridge IP and register it, then use the dashboard or
 # call script.hue_motion_sensor_set_sensitivity with entity_id and sensitivity.
+# For areas, motion_service defaults to convenience. Security requires explicit selection.
 # Registration creates a bridge user and a private file under /config/data.
 # Only explicit write actions change sensitivity. Refresh caches names locally.
 # Requires the Hue integration and /config/utils/hue-motion-sensor-hub-data.py.
@@ -10,6 +11,7 @@
 # Author: Torsten Juul-Jensen
 #
 # Changelog
+# 2.5.0 (2026-12-21) Discover MotionAware areas and verify one service change at a time.
 # 2.3.4 (2026-12-15) Confirm removal of one local registration and refresh selectors.
 # 2.3.3 (2026-12-14) Accept either Hue Hub or Hue Bridge with the saved number.
 # 2.3.2 (2026-12-14) Follow Hue names or save a local name for a registered bridge.
@@ -61,11 +63,20 @@ input_select:
     name: New sensitivity
     options: ["Unavailable"]
 
+  hue_motion_convenience_sensitivity:
+    name: New convenience sensitivity
+    options: ["Unavailable"]
+
+  hue_motion_security_sensitivity:
+    name: New security sensitivity
+    options: ["Unavailable"]
+
   motion_sensor_entities:
     name: Motion sensor
     options: ["Undefined"]
 
 shell_command:
+  hue_motion_sensor_discover_areas: python3 /config/utils/hue-motion-sensor-hub-data.py --areas
   hue_motion_sensor_diagnose: python3 /config/utils/hue-motion-sensor-hub-data.py --diagnose
   hue_motion_sensor_list_hubs: python3 /config/utils/hue-motion-sensor-hub-data.py --list
   hue_motion_sensor_refresh_bridge_names: >-
@@ -99,12 +110,18 @@ command_line:
         {% set entity = states('input_select.motion_sensor_entities') %}
         {% set links = device_attr(entity, 'connections') or [] %}
         {% set addresses = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
-        --target-b64 '{{ dict(entity=entity, entry=config_entry_id(entity),
-          mac=addresses[0] if addresses | count == 1 else '') | to_json | base64_encode }}'
+        {% set target = dict(entity=entity, entry=config_entry_id(entity)) %}
+        --target-b64 '{{ (dict(target, area=true) if not addresses else
+          dict(target, mac=addresses[0] if addresses | count == 1 else '')) | to_json | base64_encode }}'
       scan_interval: 2592000
       value_template: "{{ value_json.device_id | default('unknown') }}"
       json_attributes:
         - source_entity
+        - kind
+        - convenience
+        - security
+        - health
+        - writable
         - hub
         - error
         - level
@@ -122,6 +139,14 @@ command_line:
 
 template:
   - sensor:
+      - name: Hue motion target type
+        unique_id: hue_motion_target_type
+        default_entity_id: sensor.hue_motion_target_type
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_hub_data' %}
+          {{ state_attr(data, 'kind') if has_value(data) and
+             state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') else none }}
+
       - name: Hue motion sensor device name
         unique_id: hue_motion_sensor_device_name
         state: >-
@@ -311,19 +336,6 @@ script:
               {{ hubs | selectattr('previous_name', 'eq', states('input_select.hue_hubs'))
                  | map(attribute='name') | list }}
             {% endif %}
-          sensors: >-
-            {% set hue = integration_entities('hue') %}
-            {% set entries = hubs | map(attribute='entry') | list %}
-            {% set ns = namespace(ids=[]) %}
-            {% for item in states.binary_sensor if item.entity_id in hue
-               and item.attributes.get('device_class') == 'motion' and has_value(item.entity_id)
-               and config_entry_id(item.entity_id) in entries %}
-              {% set links = device_attr(item.entity_id, 'connections') or [] %}
-              {% if links | selectattr('0', 'eq', 'zigbee') | list | count == 1 %}
-                {% set ns.ids = ns.ids + [item.entity_id] %}
-              {% endif %}
-            {% endfor %}
-            {{ ns.ids | sort }}
       - action: input_text.set_value
         target:
           entity_id: input_text.hue_hubs
@@ -383,8 +395,37 @@ script:
           - action: persistent_notification.dismiss
             data:
               notification_id: hue_motion_sensor_bridge_names
+      - action: shell_command.hue_motion_sensor_discover_areas
+        response_variable: discovery
       - variables:
+          areas: "{{ discovery.stdout | from_json({}) if discovery.returncode == 0 else {} }}"
           previous: "{{ states('input_select.motion_sensor_entities') }}"
+          sensors: >-
+            {% set hue = integration_entities('hue') %}
+            {% set entries = hubs | map(attribute='entry') | list %}
+            {% set ns = namespace(ids=[]) %}
+            {% for item in states.binary_sensor if item.entity_id in hue
+               and item.attributes.get('device_class') == 'motion'
+               and config_entry_id(item.entity_id) in entries %}
+              {% set links = device_attr(item.entity_id, 'connections') or [] %}
+              {% set count = links | selectattr('0', 'eq', 'zigbee') | list | count %}
+              {% if (count == 1 and has_value(item.entity_id))
+                 or (count == 0 and item.entity_id in areas.get('entities', [])) %}
+                {% set ns.ids = ns.ids + [item.entity_id] %}
+              {% endif %}
+            {% endfor %}
+            {{ ns.ids | sort }}
+      - if: "{{ areas.get('failed', 1) > 0 }}"
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: hue_motion_area_discovery
+              title: Hue MotionAware discovery incomplete
+              message: Check bridge connectivity and entity registry access, then refresh sensors and settings.
+        else:
+          - action: persistent_notification.dismiss
+            data:
+              notification_id: hue_motion_area_discovery
       - action: input_select.set_options
         target:
           entity_id: input_select.motion_sensor_entities
@@ -405,38 +446,60 @@ script:
     sequence:
       - variables:
           selected: "{{ states('input_select.motion_sensor_entities') }}"
-          previous_level: "{{ states('input_select.hue_motion_sensitivity') }}"
-          pending_edit: >-
-            {{ preserve_edit | default(false)
-               and selected == state_attr('sensor.hue_motion_sensor_hub_data', 'source_entity')
-               and previous_level != state_attr('sensor.hue_motion_sensor_hub_data', 'level') }}
+          sensor: sensor.hue_motion_sensor_hub_data
+          controls:
+            physical: input_select.hue_motion_sensitivity
+            convenience: input_select.hue_motion_convenience_sensitivity
+            security: input_select.hue_motion_security_sensitivity
+          pending: >-
+            {% set ns = namespace(edits={}) %}
+            {% if preserve_edit | default(false) and selected == state_attr(sensor, 'source_entity') %}
+              {% for key, control in controls.items() %}
+                {% set old = state_attr(sensor, key) or {} %}
+                {% set current = state_attr(sensor, 'level') if key == 'physical' else old.get('level') %}
+                {% if states(control) != current %}
+                  {% set ns.edits = dict(ns.edits, **{key: states(control)}) %}
+                {% endif %}
+              {% endfor %}
+            {% endif %}
+            {{ ns.edits }}
       - action: input_select.set_options
         target:
-          entity_id: input_select.hue_motion_sensitivity
+          entity_id: "{{ controls.values() | list }}"
         data:
           options: ["Unavailable"]
       - action: homeassistant.update_entity
         target:
           entity_id: sensor.hue_motion_sensor_hub_data
-      - variables:
-          sensor: sensor.hue_motion_sensor_hub_data
-          levels: "{{ state_attr(sensor, 'levels') or [] }}"
-          current: "{{ state_attr(sensor, 'level') }}"
       - condition: template
         value_template: >-
           {{ selected == states('input_select.motion_sensor_entities')
              and selected == state_attr(sensor, 'source_entity')
-             and has_value(sensor) and current in levels }}
-      - action: input_select.set_options
-        target:
-          entity_id: input_select.hue_motion_sensitivity
-        data:
-          options: "{{ levels }}"
-      - action: input_select.select_option
-        target:
-          entity_id: input_select.hue_motion_sensitivity
-        data:
-          option: "{{ previous_level if pending_edit and previous_level in levels else current }}"
+             and has_value(sensor) }}
+      - repeat:
+          for_each: >-
+            {{ ['physical'] if state_attr(sensor, 'kind') == 'Physical' else
+               (['convenience', 'security'] if state_attr(sensor, 'writable') and has_value(selected) else []) }}
+          sequence:
+            - variables:
+                service: "{{ repeat.item }}"
+                reading: "{{ state_attr(sensor, service) or {} }}"
+                levels: >-
+                  {{ state_attr(sensor, 'levels') if service == 'physical' else reading.get('levels', []) }}
+                current: >-
+                  {{ state_attr(sensor, 'level') if service == 'physical' else reading.get('level') }}
+            - condition: template
+              value_template: "{{ current in (levels or []) and selected == states('input_select.motion_sensor_entities') }}"
+            - action: input_select.set_options
+              target:
+                entity_id: "{{ controls[service] }}"
+              data:
+                options: "{{ levels }}"
+            - action: input_select.select_option
+              target:
+                entity_id: "{{ controls[service] }}"
+              data:
+                option: "{{ pending[service] if pending.get(service) in levels else current }}"
 
   hue_motion_sensor_register_hub_user:
     alias: 'Hue motion sensor: Register bridge'
@@ -460,9 +523,11 @@ script:
                  | select('match', '^[0-9a-fA-F]{16}$') | list %}
               {% set links = device_attr(entity, 'connections') or [] %}
               {% set macs = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
-              {% if entry and bridges | count == 1 and macs | count == 1 %}
-                {% set ns.rows = ns.rows + [dict(entry=entry, bridge_id=bridges[0], mac=macs[0])] %}
-              {% endif %}
+              {# A migrated bridge can retain an earlier bridge ID. Verify against the entered IP. #}
+              {% for bridge in bridges if entry and macs | count <= 1 %}
+                {% set row = dict(entry=entry, bridge_id=bridge) %}
+                {% set ns.rows = ns.rows + [dict(row, mac=macs[0]) if macs else dict(row, entity=entity)] %}
+              {% endfor %}
             {% endfor %}
             {{ ns.rows }}
       - action: shell_command.hue_hub_register_user
@@ -518,11 +583,18 @@ script:
         selector:
           select:
             options: ["very low", "low", "medium", "high", "very high"]
+      motion_service:
+        name: MotionAware service
+        description: Omit for a physical sensor. Areas default to convenience.
+        selector:
+          select:
+            options: ["convenience", "security"]
     sequence:
       - if: >-
           {{ entity_id is not string or not entity_id.startswith('binary_sensor.')
              or entity_id not in integration_entities('hue') or not has_value(entity_id)
-             or state_attr(entity_id, 'device_class') != 'motion' or sensitivity is not string }}
+             or state_attr(entity_id, 'device_class') != 'motion' or sensitivity is not string
+             or motion_service | default('convenience') not in ['convenience', 'security'] }}
         then:
           - stop: Provide an available Hue motion sensor and a sensitivity label.
             error: true
@@ -531,8 +603,18 @@ script:
           target_data: >-
             {% set links = device_attr(entity, 'connections') or [] %}
             {% set addresses = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
-            {{ dict(entity=entity, entry=config_entry_id(entity),
-               mac=addresses[0] if addresses | count == 1 else '') }}
+            {% set base = dict(entity=entity, entry=config_entry_id(entity)) %}
+            {% if not addresses %}
+              {{ dict(base, area=true, motion_service=motion_service | default('convenience')) }}
+            {% elif addresses | count == 1 and motion_service is not defined %}
+              {{ dict(base, mac=addresses[0]) }}
+            {% else %}
+              {{ {} }}
+            {% endif %}
+      - if: "{{ not target_data }}"
+        then:
+          - stop: Check the target. A physical sensor requires one Zigbee address and no MotionAware service.
+            error: true
       - action: shell_command.set_hue_motion_sensor_sensitivity
         data:
           motion_target: "{{ target_data }}"
@@ -560,16 +642,26 @@ script:
     sequence:
       - variables:
           selected: "{{ states('input_select.motion_sensor_entities') }}"
-          level: "{{ states('input_select.hue_motion_sensitivity') }}"
+          sensor: sensor.hue_motion_sensor_hub_data
+          service: "{{ motion_service | default('physical') }}"
+          controls:
+            physical: input_select.hue_motion_sensitivity
+            convenience: input_select.hue_motion_convenience_sensitivity
+            security: input_select.hue_motion_security_sensitivity
+          level: "{{ states(controls[service]) if service in controls else 'Unavailable' }}"
+          reading: "{{ state_attr(sensor, service) or {} }}"
       - if: >-
-          {{ not has_value('sensor.hue_motion_sensor_hub_data')
-             or state_attr('sensor.hue_motion_sensor_hub_data', 'source_entity') != selected
-             or level not in (state_attr('sensor.hue_motion_sensor_hub_data', 'levels') or [])
+          {{ not has_value(sensor) or state_attr(sensor, 'source_entity') != selected
+             or service not in controls
+             or (service == 'physical' and (state_attr(sensor, 'kind') != 'Physical'
+                 or level not in (state_attr(sensor, 'levels') or [])))
+             or (service != 'physical' and (state_attr(sensor, 'kind') != 'MotionAware'
+                 or not state_attr(sensor, 'writable') or level not in reading.get('levels', [])))
              or is_state('script.hue_motion_sensor_refresh_selection', 'on') }}
         then:
           - stop: Refresh the selected sensor and choose a supported level first.
             error: true
       - action: script.hue_motion_sensor_set_sensitivity
-        data:
-          entity_id: "{{ selected }}"
-          sensitivity: "{{ level }}"
+        data: >-
+          {% set request = dict(entity_id=selected, sensitivity=level) %}
+          {{ request if service == 'physical' else dict(request, motion_service=service) }}

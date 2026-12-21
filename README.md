@@ -14,7 +14,7 @@ by type, with links to the source files, companion scripts and guides.
 | [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
 | [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
 | [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
-| [Adjust a Hue motion sensor](#adjust-a-hue-motion-sensor) | A Hue Bridge, a physical motion sensor and the Philips Hue integration |
+| [Adjust Hue motion sensitivity](#adjust-hue-motion-sensitivity) | The Philips Hue integration and either a bridge-connected motion sensor or a MotionAware area on a Hue Bridge Pro |
 | [Track days spent at a location](#track-days-spent-at-a-location) | A person and a zone, such as Work |
 | [Check the pollen forecast in Denmark](#check-the-pollen-forecast-in-denmark) | Your region and the pollen types you care about |
 | [Follow local fire service reports in Denmark](#follow-local-fire-service-reports-in-denmark) | ODIN feeds and the Feedparser integration |
@@ -98,30 +98,32 @@ show how to pass different lists and filters from an automation.
 Start with **Copy** to keep the original items. **Move** removes each item
 from the source after copying it. Repeating a copy can create duplicates.
 
-## Adjust a Hue motion sensor
+<a id="adjust-a-hue-motion-sensor"></a>
 
-If the hallway lights come on too easily, try lowering the motion sensitivity.
-Keep the sensor paired with its Hue Bridge and adjust it from a Home Assistant
-dashboard or automation. You don't need a separate Zigbee coordinator.
+## Adjust Hue motion sensitivity
 
-**Current version 2.3.4** adds [Remove bridge](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#remove-a-saved-bridge).
-After confirmation, you can remove one local registration even if the bridge
-is offline. Other registrations and the Philips Hue integration stay intact.
+**Version 2.5.0** adds [MotionAware areas on Hue Bridge Pro](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#adjust-a-motionaware-area).
+If your hallway lights come on too easily, lower the area's convenience
+sensitivity and leave security sensitivity unchanged. The dashboard shows
+both settings. Automations use `motion_service: security` to change security
+explicitly.
 
-The package has no fixed bridge limit. You can
-[give each bridge a local name](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#rename-a-saved-bridge)
-or use the name from the Hue app. Hue Bridge Pro remains untested.
+Physical sensors stay paired with the Hue Bridge. The dashboard offers the
+three or five levels each sensor supports. Existing physical sensor
+automations still work without a `motion_service` field.
 
-Check the [compatibility matrix](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#compatibility)
-before installing. The Python helper requires Python 3.9+ and saves bridge
-credentials privately under `/config/data/`. Upgrading from 1.x requires
-[registering each bridge again](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#upgrade-and-rollback).
+Check [hardware compatibility](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#compatibility)
+and follow the [installation guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#installation).
+Install the [YAML package](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml)
+and [Python helper](utils/hue-motion-sensor-hub-data.py) together. The helper
+requires Python 3.9+ and stores bridge credentials under `/config/data/`.
 
-[Follow the Hue setup guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md)
-to install the [package](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml)
-and [bridge helper](utils/hue-motion-sensor-hub-data.py). After registration,
-run the [read-only compatibility report](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#read-only-compatibility-report)
-to see which sensors and sensitivity ranges the package can read.
+**Upgrading from 2.3.4?** Keep your registrations on the same bridges and
+replace the daily card with the [new dashboard stack](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout).
+Press **Refresh sensors and settings** to discover areas. The
+[upgrade guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#upgrade-and-rollback)
+covers older versions. The [read-only report](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#read-only-compatibility-report)
+shows physical sensor ranges and the status of both MotionAware services.
 
 ## Track days spent at a location
 
@@ -323,7 +325,7 @@ for file locations.
 | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) | `/config/custom_templates/` | Select batteries and format alerts |
 | [`odin.jinja`](custom_templates/odin.jinja) | `/config/custom_templates/` | Filter, count and format incident reports |
 | [`set_state.py`](python_scripts/set_state.py) | `/config/python_scripts/` | Temporarily edit states and attributes with `python_script.set_state` |
-| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Check compatibility and read or set Hue motion sensitivity |
+| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Check compatibility and adjust sensitivity for Hue sensors and MotionAware areas |
 | [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) | `/config/packages/` | Write visit records to CSV |
 | [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) | `/config/utils/` | Calculate monthly and yearly totals from CSV |
 | [`Send-LaptopBatteryStatus.ps1`](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) | Windows laptop | Send battery and power readings to Home Assistant |

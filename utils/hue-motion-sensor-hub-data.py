@@ -7,11 +7,13 @@ Use --diagnose for an anonymous GET-only summary of all registered bridges.
 Outputs: JSON sensor data or public bridge labels. Diagnostics omit credentials.
 Registration creates a Hue user and saves a private file in /config/data.
 Name refresh, local aliases and confirmed removal update only that file.
-Only --set changes a sensor, using the Hue v1 API and a fresh Zigbee ID match.
+Only --set changes sensitivity. Physical sensors use v1 and a Zigbee address.
+MotionAware uses v2 and reads Home Assistant's entity registry for service IDs.
 Requires Python 3.9+, a writable configuration directory and a local Hue Bridge.
 Author: Torsten Juul-Jensen
-Version: 2.3.4
+Version: 2.5.0
 Changelog:
+    2.5.0: Discover MotionAware areas and verify individual service changes.
     2.3.4: Forget one confirmed local registration, even when its bridge is offline.
     2.3.3: Allow a bridge's own Hue Hub or Hue Bridge number as a display name.
     2.3.2: Refresh Hue names and save local aliases without pairing again.
@@ -42,7 +44,11 @@ import tempfile
 from urllib.parse import quote
 
 
-VERSION = "2.3.4"
+VERSION = "2.5.0"
+ENTITY_REGISTRY = Path("/config/.storage/core.entity_registry")
+RESOURCE_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
+SERVICES = ("convenience", "security")
+AREA = "motion_area_configuration"
 ZIGBEE_ADDRESS = r"(?:[a-fA-F0-9]{2}:){7}[a-fA-F0-9]{2}"
 REGISTRY = Path("/config/data/hue-motion-sensitivity.json")
 LEVELS = {
@@ -61,12 +67,16 @@ def parse_target(encoded: str) -> dict:
         target = json.loads(base64.b64decode(encoded, validate=True))
         if (isinstance(target, dict)
                 and re.fullmatch(r"binary_sensor\.[a-z0-9_]+", str(target.get("entity")))
-                and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(target.get("entry") or ""))
-                and re.fullmatch(ZIGBEE_ADDRESS, str(target.get("mac")))):
-            return target
+                and re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(target.get("entry") or ""))):
+            if target.get("area") is True and "mac" not in target:
+                if target.get("motion_service", "convenience") in SERVICES:
+                    return target
+            elif "area" not in target and "motion_service" not in target and re.fullmatch(
+                    ZIGBEE_ADDRESS, str(target.get("mac"))):
+                return target
     except ValueError:
         pass
-    raise BridgeError("Select an available Hue motion sensor with a Zigbee address.")
+    raise BridgeError("Select a Hue sensor or a MotionAware area with a valid service.")
 
 
 def local_ip(value: str) -> str:
@@ -276,6 +286,7 @@ def request(bridge: dict, method: str, suffix: str, payload: dict | None = None)
     try:
         connection.connect()
         pin = hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest()
+        headers = {"Content-Type": "application/json"}
         if method == "GET" and suffix == "/config" and "user" not in bridge:
             # First contact during setup. Bind the later POST and verification to this certificate.
             bridge["pin"] = pin
@@ -283,15 +294,172 @@ def request(bridge: dict, method: str, suffix: str, payload: dict | None = None)
         else:
             if pin != bridge["pin"]:
                 raise BridgeError("Bridge certificate changed. Verify the IP before renewing access.")
-            path = "/api/" if method == "POST" else "/api/" + quote(bridge["user"], safe="") + suffix
+            if suffix.startswith("/clip/v2/resource/"):
+                path = suffix
+                headers["hue-application-key"] = bridge["user"]
+            else:
+                path = "/api/" if method == "POST" else "/api/" + quote(bridge["user"], safe="") + suffix
         body = json.dumps(payload) if payload is not None else None
-        connection.request(method, path, body, {"Content-Type": "application/json"})
+        connection.request(method, path, body, headers)
         response = connection.getresponse()
         if response.status != 200:
             raise BridgeError("Bridge rejected the request. Check registration.")
         return json.loads(response.read())
     finally:
         connection.close()
+
+
+def v2(bridge: dict, resource: str, payload: dict | None = None) -> list:
+    result = request(bridge, "GET" if payload is None else "PUT",
+                     "/clip/v2/resource/" + resource, payload)
+    if (not isinstance(result, dict) or result.get("errors") != []
+            or not isinstance(result.get("data"), list)
+            or not all(isinstance(item, dict) for item in result["data"])):
+        raise BridgeError("Hue could not confirm the MotionAware request. Refresh before retrying.")
+    return result["data"]
+
+
+def registry_services() -> dict:
+    """Room devices can host multiple areas. Only the entity identifies a service."""
+    try:
+        rows = json.loads(ENTITY_REGISTRY.read_bytes())["data"]["entities"]
+        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
+            raise ValueError
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        raise BridgeError("Cannot read the Home Assistant entity registry.") from error
+    result = {}
+    for row in rows:
+        entity, entry, uid = row.get("entity_id"), row.get("config_entry_id"), row.get("unique_id")
+        if (row.get("platform") == "hue" and not row.get("disabled_by")
+                and isinstance(entry, str) and isinstance(entity, str)
+                and re.fullmatch(r"binary_sensor\.[a-z0-9_]+", entity)
+                and isinstance(uid, str) and re.fullmatch(RESOURCE_ID, uid)):
+            key = (entry, entity)
+            result[key] = uid if key not in result else None
+    return result
+
+
+def area_links(areas: list) -> dict:
+    """Map each service ID to exactly one area. Reject conflicting references."""
+    links = {}
+    seen = set()
+    for area in areas:
+        rid = area.get("id")
+        if (area.get("type") != AREA or not re.fullmatch(RESOURCE_ID, str(rid))
+                or rid in seen or not isinstance(area.get("services"), list)):
+            raise BridgeError("Invalid or duplicate MotionAware area.")
+        seen.add(rid)
+        kinds = set()
+        for ref in area["services"]:
+            if not isinstance(ref, dict):
+                raise BridgeError("Invalid MotionAware service reference.")
+            kind, uid = ref.get("rtype"), ref.get("rid")
+            if kind not in ("convenience_area_motion", "security_area_motion"):
+                continue
+            if not re.fullmatch(RESOURCE_ID, str(uid)) or uid in links or kind in kinds:
+                raise BridgeError("Invalid or ambiguous MotionAware service.")
+            kinds.add(kind)
+            links[uid] = area
+    return links
+
+
+def discover_areas(bridges: dict) -> dict:
+    """A missing registry or an offline bridge must not suppress physical sensors."""
+    try:
+        registry = registry_services()
+    except BridgeError:
+        return {"entities": [], "failed": len(bridges)}
+
+    def discover(entry):
+        candidates = {entity: uid for (key, entity), uid in registry.items() if key == entry and uid}
+        if not candidates:
+            return []
+        try:
+            links = area_links(v2(bridges[entry], AREA))
+            return [entity for entity, uid in candidates.items() if uid in links]
+        except (BridgeError, OSError, ValueError, http.client.HTTPException):
+            return None
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(discover, bridges))
+    return {"entities": sorted(entity for group in results if group for entity in group),
+            "failed": results.count(None)}
+
+
+def service_info(area: dict, service: str, resources: list) -> dict:
+    kind = service + "_area_motion"
+    ids = [ref["rid"] for ref in area["services"] if ref.get("rtype") == kind]
+    missing = {"levels": [], "level": "Unavailable", "status": "Unavailable"}
+    if len(ids) != 1:
+        return missing
+    matches = [item for item in resources if item.get("id") == ids[0]]
+    if len(matches) != 1:
+        return missing
+    item = matches[0]
+    owner = item.get("owner")
+    if (item.get("type") != kind or not isinstance(owner, dict)
+            or owner.get("rtype") != AREA or owner.get("rid") != area["id"]
+            or type(item.get("enabled")) is not bool):
+        return missing
+    info = dict(missing, id=ids[0], enabled=item["enabled"],
+                status="Enabled" if item["enabled"] else "Disabled")
+    sensitivity = item.get("sensitivity")
+    if isinstance(sensitivity, dict):
+        maximum, value = sensitivity.get("sensitivity_max"), sensitivity.get("sensitivity")
+        if (type(maximum) is int and maximum in LEVELS
+                and type(value) is int and 0 <= value <= maximum):
+            info.update(levels=LEVELS[maximum], level=LEVELS[maximum][value],
+                        sensitivity=value, sensitivitymax=maximum)
+    return info
+
+
+def area_snapshot(bridge: dict, area: dict) -> dict:
+    result = {"device_id": area["id"], "name": area.get("name"), "kind": "MotionAware",
+              "health": area.get("health", "unknown"), "on": area.get("enabled") is True}
+    for service in SERVICES:
+        rows = v2(bridge, service + "_area_motion")
+        result[service] = service_info(area, service, rows)
+    result["writable"] = (result["on"] and result["health"] == "healthy"
+                          and all(result[key]["levels"] for key in SERVICES))
+    return result
+
+
+def read_area(bridge: dict, target: dict) -> dict:
+    uid = registry_services().get((target["entry"], target["entity"]))
+    if not uid:
+        raise BridgeError("Cannot identify the Hue motion entity. Refresh the sensor list.")
+    area = area_links(v2(bridge, AREA)).get(uid)
+    if area is None:
+        raise BridgeError("No matching MotionAware area on this bridge.")
+    snapshot = area_snapshot(bridge, area)
+    if not any(snapshot[key].get("id") == uid for key in SERVICES):
+        raise BridgeError("The MotionAware service does not match its area.")
+    return dict(snapshot, source_entity=target["entity"])
+
+
+def set_area_sensitivity(bridge: dict, target: dict, level: str) -> dict:
+    before = read_area(bridge, target)
+    service = target.get("motion_service", "convenience")
+    other = "security" if service == "convenience" else "convenience"
+    if not before["writable"]:
+        raise BridgeError("Check area health, enabled state and both service ranges before writing.")
+    selected = before[service]
+    levels = [label.lower() for label in selected["levels"]]
+    if level.lower() not in levels:
+        raise BridgeError("Unsupported sensitivity for this MotionAware service.")
+    value = levels.index(level.lower())
+    if selected["sensitivity"] == value:
+        return selected
+    kind, rid = service + "_area_motion", selected["id"]
+    ack = v2(bridge, kind + "/" + rid, {"sensitivity": {"sensitivity": value}})
+    if len(ack) != 1 or ack[0].get("rid") != rid or ack[0].get("rtype") != kind:
+        raise BridgeError("Unexpected MotionAware acknowledgement. Check both levels in Hue.")
+    after = read_area(bridge, target)
+    expected = dict(selected, sensitivity=value, level=selected["levels"][value])
+    if (after["device_id"] != before["device_id"] or not after["writable"]
+            or after[service] != expected or after[other] != before[other]):
+        raise BridgeError("MotionAware verification failed. Check both services in Hue before retrying.")
+    return after[service]
 
 
 def motion_address(device: dict) -> str:
@@ -312,6 +480,8 @@ def sensor_problem(device: dict) -> str | None:
 
 
 def read_sensor(bridge: dict, target: dict) -> dict:
+    if target.get("area"):
+        return read_area(bridge, target)
     sensors = request(bridge, "GET", "/sensors/")
     if not isinstance(sensors, dict):
         raise BridgeError("Unable to read sensors. Check bridge registration.")
@@ -319,7 +489,7 @@ def read_sensor(bridge: dict, target: dict) -> dict:
     config = device["config"]
     maximum, value = config["sensitivitymax"], config["sensitivity"]
     info = {field: device.get(field) for field in ("name", "productname", "modelid", "swversion", "state")}
-    return {**info, "config": config, "device_id": key, "source_entity": target["entity"],
+    return {**info, "kind": "Physical", "config": config, "device_id": key, "source_entity": target["entity"],
             "sensitivity": value, "sensitivitymax": maximum,
             "level": LEVELS[maximum][value], "levels": LEVELS[maximum], "on": config.get("on")}
 
@@ -355,7 +525,9 @@ def registration_candidates(encoded: str) -> list:
         if (not isinstance(item, dict)
                 or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(item.get("entry") or ""))
                 or not re.fullmatch(r"[0-9a-fA-F]{16}", str(item.get("bridge_id")))
-                or not re.fullmatch(ZIGBEE_ADDRESS, str(item.get("mac")))):
+                or not (("entity" not in item and re.fullmatch(ZIGBEE_ADDRESS, str(item.get("mac"))))
+                        or ("mac" not in item and re.fullmatch(r"binary_sensor\.[a-z0-9_]+",
+                                                               str(item.get("entity")))))):
             raise BridgeError("Invalid Hue device information. Refresh the sensor list.")
     return candidates
 
@@ -381,7 +553,7 @@ def register(bridges: dict, candidates: list, address: str, renew: str | None) -
     matches = [item for item in candidates if item["bridge_id"].lower() == identity]
     entries = {item["entry"] for item in matches}
     if len(entries) != 1:
-        raise BridgeError("Expected one Hue integration entry for this IP with a physical motion sensor.")
+        raise BridgeError("Expected one Hue integration entry for this IP with a motion sensor or area.")
     entry = entries.pop()
     previous = bridges.get(entry)
     if renew:
@@ -414,23 +586,40 @@ def register(bridges: dict, candidates: list, address: str, renew: str | None) -
     if not isinstance(success, dict) or not isinstance(success.get("username"), str) or not success["username"]:
         raise BridgeError("Press the bridge link button and register again.")
     bridge["user"] = success["username"]
-    sensors = request(bridge, "GET", "/sensors/")
-    if not isinstance(sensors, dict):
-        raise BridgeError("Unable to verify the new key. Previous registrations are unchanged.")
-    for item in matches:
-        try:
-            matching_sensor(sensors, item["mac"])
-        except BridgeError:
-            continue
-        break
-    else:
-        raise BridgeError("No readable motion sensor matched this bridge. Previous registrations are unchanged.")
+    verify_registration(bridge, matches)
     updated = {**bridges, entry: bridge}
     commit_bridges(bridges, updated)
     return {"name": display_names(updated)[entry], "renewed": bool(renew)}
 
 
+def verify_registration(bridge: dict, matches: list) -> None:
+    physical = [item["mac"] for item in matches if "mac" in item]
+    if physical:
+        sensors = request(bridge, "GET", "/sensors/")
+        if not isinstance(sensors, dict):
+            raise BridgeError("Unable to verify the new key. Previous registrations are unchanged.")
+        for mac in physical:
+            try:
+                matching_sensor(sensors, mac)
+                return
+            except BridgeError:
+                continue
+    virtual = [item for item in matches if "entity" in item]
+    if virtual:
+        registry = registry_services()
+        links = area_links(v2(bridge, AREA))
+        for item in virtual:
+            uid = registry.get((item["entry"], item["entity"]))
+            if uid in links:
+                snapshot = area_snapshot(bridge, links[uid])
+                if any(snapshot[key].get("id") == uid and snapshot[key]["levels"] for key in SERVICES):
+                    return
+    raise BridgeError("No readable motion sensor or area matched. Previous registrations are unchanged.")
+
+
 def set_sensitivity(bridge: dict, target: dict, level: str) -> dict:
+    if target.get("area"):
+        return set_area_sensitivity(bridge, target, level)
     sensor = read_sensor(bridge, target)
     levels = [label.lower() for label in sensor["levels"]]
     if level.lower() not in levels:
@@ -452,6 +641,21 @@ def set_sensitivity(bridge: dict, target: dict, level: str) -> dict:
 def diagnostic_value(value: object, pattern: str) -> str:
     """Only copy fields with a known public model or version format."""
     return value if isinstance(value, str) and re.fullmatch(pattern, value) else "unknown"
+
+
+def diagnose_areas(bridge: dict) -> dict:
+    areas = v2(bridge, AREA)
+    area_links(areas)
+    report = {"areas": len(areas), "enabled": sum(a.get("enabled") is True for a in areas),
+              "healthy": sum(a.get("health") == "healthy" for a in areas)}
+    for service in SERVICES:
+        rows = v2(bridge, service + "_area_motion") if areas else []
+        readings = [service_info(area, service, rows) for area in areas]
+        readable = [item for item in readings if item["levels"]]
+        report[service] = {"readable": len(readable), "missing_or_unsupported": len(areas) - len(readable),
+                           "enabled": sum(item.get("enabled") is True for item in readings),
+                           "maxima": sorted({item["sensitivitymax"] for item in readable})}
+    return report
 
 
 def diagnose_bridge(bridge: dict) -> dict:
@@ -498,6 +702,11 @@ def diagnose_bridge(bridge: dict) -> dict:
                   sensitivity_readable=len(motion) - sum(issues.values()),
                   supported_ranges=[f"0-{maximum}" for maximum in sorted(ranges)],
                   issues=dict(issues))
+    if report["model"] == "BSB003":
+        try:
+            report["motionaware"] = diagnose_areas(bridge)
+        except (BridgeError, OSError, ValueError, http.client.HTTPException):
+            report["error"] = "Could not verify MotionAware services."
     return report
 
 
@@ -524,6 +733,7 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_argument("--rename", action="store_true", help="Save a local alias or resume using the Hue name")
     actions.add_argument("--remove", action="store_true", help="Forget a local bridge with a confirmed target")
     actions.add_argument("--list", action="store_true", help="List registered bridges without keys")
+    actions.add_argument("--areas", action="store_true", help="Find MotionAware entities on saved bridges")
     actions.add_argument("--register", metavar="IP", help="Identify and add a new bridge by IP")
     actions.add_argument("--read", action="store_true", help="Read the selected motion sensor")
     actions.add_argument("--set", metavar="LEVEL", help="Write a supported level and verify it")
@@ -536,6 +746,8 @@ def main(argv: list[str] | None = None) -> int:
             return diagnose(bridges)
         if args.list:
             result = public_bridges(bridges)
+        elif args.areas:
+            result = discover_areas(bridges)
         elif args.remove:
             result = remove_bridge(bridges, args.target_b64 or "")
         elif args.refresh_names or args.rename:
