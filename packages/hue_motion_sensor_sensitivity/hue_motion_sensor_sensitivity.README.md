@@ -29,19 +29,24 @@ app confirmed sensitivity changes for both indoor sensor models.
 
 | Device or feature | Evidence so far | Still to verify |
 | --- | --- | --- |
-| Hue Bridge V2 (BSB002, square) | Two bridges with existing registrations | Fresh registration and setups with three or more bridges |
-| Hue Bridge Pro (BSB003) | Existing registration, firmware `2071675010`, API `1.78.0`. Six physical sensors and four MotionAware areas read on 2026-12-21. | Fresh registration, area-only installations and physical sensor writes on this bridge |
+| Hue Bridge V2 (BSB002, square) | Two bridges with existing registrations | Fresh registration on this model |
+| Multiple bridges | Three bridges operating simultaneously | Renewal by name without changing other registrations and cross-bridge targeting after restart |
+| Hue Bridge Pro (BSB003) | Fresh registration, six physical sensors and four MotionAware areas read. Physical sensor sensitivity changed and restored. Firmware `2071675010`, API `1.78.0`. | Registration on a bridge with MotionAware areas only |
 | Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue outdoor motion sensor (SML002) | Untested with this package | Discovery, reading and changing sensitivity |
 | Hue outdoor motion sensor (SML004) | Untested with this package | Discovery, reading and changing sensitivity |
-| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Four areas matched to Home Assistant. All eight service levels readable, each with a maximum of 4. Independent writes and restoration verified on one area with both services enabled. | Disabled-service writes, dashboard buttons and Hue app confirmation |
+| [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Four areas matched to Home Assistant. All eight service levels readable, each with a maximum of 4. Independent changes and restoration verified with both services enabled. Changes also confirmed visually in the Hue app. | Dashboard button interaction |
 
 On 2026-12-21, the Home Assistant script changed convenience from **Low** to
 **Medium** and back while security stayed at **Medium**. It then changed
 security from **Medium** to **High** and back while convenience stayed at
 **Low**. Direct reads from the Bridge Pro confirmed each change and restoration.
 Both services remained enabled.
+
+On another healthy area, changing the saved convenience level worked
+while convenience was disabled. It stayed disabled and the security
+level stayed unchanged during each convenience adjustment.
 
 ### Requirements
 
