@@ -1,8 +1,8 @@
 # Hue motion sensor sensitivity and schedules
 
-**Version 2.6.0** adds [read-only Hue schedules](#read-a-motion-schedule)
-for physical motion sensors and MotionAware. See when each scene is
-scheduled and what happens after motion stops. Hue still runs the schedule.
+**Version 2.7.0** lets you [edit a schedule start time](#edit-a-schedule-start-time)
+for a physical motion sensor or MotionAware area. Select an existing
+slot, choose a time and confirm the change. Hue still runs the schedule.
 
 You can adjust the sensitivity of a physical Hue motion sensor or a
 [MotionAware area](#adjust-a-motionaware-area) from a Home Assistant dashboard
@@ -12,7 +12,8 @@ unchanged. Security changes require an explicit choice.
 
 Keep your devices paired with Hue. You need no extra Zigbee coordinator or
 custom dashboard card. Changes apply on the bridge for everyone using the
-sensor or area. Daylight thresholds, schedules and motion timeouts stay the same.
+sensor or area. Sensitivity changes leave schedules alone. Editing a start
+time preserves scenes, daylight thresholds, detection settings and timeouts.
 
 **Upgrading from 1.x?** Read [Upgrade and rollback](#upgrade-and-rollback)
 before restarting. Existing 2.x registrations carry over.
@@ -20,7 +21,7 @@ before restarting. Existing 2.x registrations carry over.
 Select a physical sensor, choose a level and press **Apply sensitivity**.
 The screenshots show the earlier physical sensor and setup cards. Use the
 [current dashboard YAML](#suggested-lovelace-layout) for the combined sensor
-and area selector, separate MotionAware controls and bridge removal.
+and area selector, separate MotionAware controls, schedule editor and bridge removal.
 
 ![Hue motion sensitivity card showing the bedroom sensor set to High, with controls to apply a change or refresh the settings](images/hue_motion_sensitivity.png)
 
@@ -35,8 +36,8 @@ app confirmed sensitivity changes for both indoor sensor models.
 | --- | --- | --- |
 | Hue Bridge V2 (BSB002, square) | Two bridges with existing registrations | Fresh registration on this model |
 | Multiple bridges | Three bridges operating simultaneously | Renewal by name without changing other registrations and cross-bridge targeting after restart |
-| Physical sensor schedules | Six physical sensors without Hue schedules identified on a Bridge Pro. Fixed-time rows tested with simulated data. | Read a configured physical schedule with 2.6.0 on hardware |
-| MotionAware schedules | Bridge Pro returned three schedules with five slots and one area without a schedule. Readable even with convenience detection disabled. | A disabled schedule instance on hardware |
+| Physical sensor schedules | Six sensors without schedules identified on Bridge Pro. Simulated schedules passed start-time and recovery checks. | Verify a configured physical schedule and restore a time change on hardware |
+| MotionAware schedules | The 2.7.0 helper changed a start by minute and hour on Bridge Pro. The deployed Apply action also moved a start by one minute and restored the full schedule with convenience detection off. | Visual confirmation dialog, editing again in the Hue app and a disabled schedule on hardware |
 | Hue Bridge Pro (BSB003) | Fresh registration, six physical sensors and four MotionAware areas read. Physical sensor sensitivity changed and restored. Firmware `2071675010`, API `1.78.0`. | Registration on a bridge with MotionAware areas only |
 | Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
@@ -94,7 +95,7 @@ entity ID below. The result should be true. The check does not contact the bridg
 1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
    in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
    under the existing `homeassistant:` key if you use that directory layout.
-2. Install the version 2.6.0 YAML package and Python helper together.
+2. Install the version 2.7.0 YAML package and Python helper together.
 
    | File | Destination |
    | --- | --- |
@@ -256,7 +257,7 @@ separately. The diagnostic can only check bridges already saved by this package.
 **Sharing results:** Share only the diagnostic JSON after reviewing it.
 It omits keys, fingerprints, network addresses, names and unique device
 identifiers. The models, versions and sensor counts are visible. Never
-share `--list`, `--read`, `--areas`, the registration file or a complete automation trace.
+share `--list`, `--read`, `--areas`, schedule responses, the registration file or a complete automation trace.
 If you also tested a change, report whether the Hue app showed the new level
 and whether you restored the original one.
 
@@ -267,8 +268,8 @@ below. Paste the whole block and save. If your bridge is already registered,
 you only need the second card for daily use.
 
 Use **Hue Bridge setup** to register, rename or remove a bridge and recall a
-saved IP. You can remove the card after setup. The selected motion sensor only
-affects the sensitivity card.
+saved IP. You can remove the card after setup. The daily selector controls
+both sensitivity and the displayed schedule.
 
 ```yaml
 type: entities
@@ -435,6 +436,33 @@ cards:
     entities:
       - entity: script.hue_motion_sensor_refresh_schedule
         name: Refresh schedule
+  - type: conditional
+    conditions:
+      - entity: binary_sensor.hue_motion_schedule_editable
+        state: "on"
+    card:
+      type: entities
+      title: Edit schedule
+      show_header_toggle: false
+      entities:
+        - entity: input_select.hue_motion_schedule_slot
+          name: Time slot
+        - entity: input_datetime.hue_motion_schedule_start
+          name: Start time
+        - type: button
+          name: Apply start time
+          action_name: Apply
+          tap_action:
+            action: perform-action
+            perform_action: script.hue_motion_sensor_apply_schedule
+            confirmation:
+              text: Change this slot's start time on the Hue Bridge for everyone?
+        - type: button
+          name: Discard changes
+          action_name: Discard
+          tap_action:
+            action: perform-action
+            perform_action: script.hue_motion_sensor_refresh_schedule
 ```
 
 ## Read a motion schedule
@@ -457,7 +485,8 @@ pending sensitivity choice. **Refresh sensors and settings** refreshes both.
   Ambiguous references, multiple groups, dynamic times, unsupported actions
   and failed requests show an error instead of an empty schedule.
 - The package reads fixed times, scene recall or last on state, and
-  turn-off delays in minutes. Edit schedules in the Hue app.
+  turn-off delays in minutes. Use the Hue app to create schedules, change
+  actions or add and remove slots.
 
 `sensor.hue_motion_sensor_schedule` shows the slot count and carries
 `status`, `source_entity`, `room`, `timeslots`, `enabled`, `service_enabled`,
@@ -485,6 +514,58 @@ target without changing the dashboard. Replace the example entity. Check
 - variables:
     first_start: "{{ schedule.timeslots[0].start }}"
 ```
+
+## Edit a schedule start time
+
+1. Select the motion sensor or area. Press **Refresh schedule** and check
+   the room, scene and current times against Hue. Note the original start.
+2. Under **Edit schedule**, choose the slot by number and current start.
+   The time field loads that slot's start. Set a new local bridge time
+   with zero seconds. A start cannot pass or equal another start.
+3. Press **Apply start time** and confirm. Check the refreshed table and
+   the Hue app. Moving a start changes the preceding slot's end. A single
+   slot still covers the full day. To undo, select the slot again and
+   apply the original time.
+
+**Discard changes**, refreshing, changing target or restarting clears the
+pending edit. None of these actions writes a schedule. Choosing another
+slot loads its saved value. Avoid simultaneous edits in Hue and Home Assistant.
+
+The editor requires an enabled fixed-time schedule. MotionAware also
+requires a healthy, enabled area. Editing a schedule leaves detection
+as configured, even if convenience detection is off. No schedule means
+there is nothing to edit. Home Assistant lighting automations are separate.
+
+### Change a time from an automation
+
+Read first and verify the intended slot. This example moves a second
+slot from 17:00 to 17:15. Replace the example entity and check the times
+before running. The setter works independently of the dashboard selector.
+
+```yaml
+- action: script.hue_motion_sensor_get_schedule
+  data:
+    entity_id: binary_sensor.hallway_motion
+  response_variable: schedule
+- condition: template
+  value_template: >-
+    {{ schedule.status == 'ok' and schedule.editable
+       and schedule.timeslot_count >= 2 and schedule.timeslots[1].start == '17:00' }}
+- action: script.hue_motion_sensor_set_timeslot
+  data:
+    entity_id: binary_sensor.hallway_motion
+    slot: 2
+    revision: "{{ schedule.revision }}"
+    start_time: "17:15"
+  response_variable: verified
+```
+
+The slot number starts at 1. Supply a two-digit hour and minute in 24-hour
+`HH:MM` format. A verified change returns the new schedule with
+`changed: true`. An unchanged start returns `changed: false` without a write.
+A stale revision stops the edit. The bridge can still change between the
+last check and the write. If verification fails, read the current schedule
+in Hue and refresh before deciding whether to retry. Never retry automatically.
 
 ## Adjust a MotionAware area
 
@@ -624,15 +705,16 @@ prevents pairing, then register that bridge again.
 
 ## Upgrade and rollback
 
-### Upgrade from 2.x to 2.6.0
+### Upgrade from 2.x to 2.7.0
 
-1. Back up the private registration file. Install the matching 2.6.0 YAML
+1. Back up the private registration file. Install the matching 2.7.0 YAML
    and Python files, check the configuration and restart Core. Existing
    registrations carry over on the same bridge. If you have replaced the
    physical bridge, [register the new bridge](#register-your-hue-bridges).
    Renewal only works for the original hardware.
 2. Replace the daily card with the [vertical stack](#suggested-lovelace-layout).
-   From 2.5.0 you can instead append the final two cards for schedules.
+   From 2.6.0 you can append just the final conditional **Edit schedule**
+   card. From 2.5.0 append the final three cards for schedules.
    If upgrading from
    2.3.3 or earlier, add **Remove bridge** and its confirmation dialog from the
    [setup card](#suggested-lovelace-layout). If upgrading from 2.3.1 or
@@ -644,10 +726,14 @@ prevents pairing, then register that bridge again.
 
 ### Roll back to an earlier 2.x version
 
-For 2.5.0, remove the two schedule cards and any callers of schedule
+For 2.6.0, remove the **Edit schedule** card and callers of the Apply and
+setter scripts. Restore both 2.6.0 files, check configuration and restart
+Core. Reverting the package leaves edited times on Hue. Restore them
+separately in Hue or before downgrading.
+
+For 2.5.0, remove all three schedule cards and any callers of schedule
 scripts or sensors. Restore the matching 2.5.0 package and helper,
 check configuration and restart Core. Keep the existing registrations.
-No schedule restoration is needed.
 
 For versions before 2.5.0, follow the additional steps below.
 

@@ -3,7 +3,8 @@
 # Enter the bridge IP and register it, then use the dashboard or
 # call script.hue_motion_sensor_set_sensitivity with entity_id and sensitivity.
 # For areas, motion_service defaults to convenience. Security requires explicit selection.
-# Read Hue time slots with script.hue_motion_sensor_get_schedule. Schedules are read-only.
+# Read Hue time slots with script.hue_motion_sensor_get_schedule.
+# Apply or script.hue_motion_sensor_set_timeslot edits one existing fixed start.
 # Registration creates a bridge user and a private file under /config/data.
 # Only explicit write actions change sensitivity. Refresh caches names locally.
 # Requires the Hue integration and /config/utils/hue-motion-sensor-hub-data.py.
@@ -12,6 +13,7 @@
 # Author: Torsten Juul-Jensen
 #
 # Changelog
+# 2.7.0 (2026-12-27) Stage and verify fixed start times for physical and MotionAware schedules.
 # 2.6.0 (2026-12-27) Read physical and MotionAware schedules independently of sensitivity.
 # 2.5.0 (2026-12-21) Discover MotionAware areas and verify one service change at a time.
 # 2.3.4 (2026-12-15) Confirm removal of one local registration and refresh selectors.
@@ -32,6 +34,11 @@
 # 1.0.0 (2023-09-12) Initial version.
 
 input_text:
+  hue_motion_schedule_edit:
+    name: Hue schedule edit binding
+    initial: ""
+    max: 100
+
   hue_hub_ip:
     name: Bridge IP
     icon: mdi:ip-network-outline
@@ -56,7 +63,19 @@ input_text:
     initial: "None registered"
     max: 255
 
+input_datetime:
+  hue_motion_schedule_start:
+    name: Start time
+    has_date: false
+    has_time: true
+    initial: "00:00:00"
+
 input_select:
+  hue_motion_schedule_slot:
+    name: Time slot
+    options: ["Choose a slot"]
+    initial: "Choose a slot"
+
   hue_hubs:
     name: Saved bridges
     options: ["Undefined"]
@@ -78,6 +97,9 @@ input_select:
     options: ["Undefined"]
 
 shell_command:
+  hue_motion_sensor_set_timeslot: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py --set-timeslot
+    --target-b64 '{{ motion_target | to_json | base64_encode }}'
   hue_motion_sensor_read_schedule: >-
     python3 /config/utils/hue-motion-sensor-hub-data.py --read-schedule
     --target-b64 '{{ motion_target | to_json | base64_encode }}'
@@ -225,6 +247,16 @@ template:
              and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') else none }}
 
     binary_sensor:
+      - name: Hue motion schedule editable
+        unique_id: hue_motion_schedule_editable
+        default_entity_id: binary_sensor.hue_motion_schedule_editable
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_schedule' %}
+          {% set selected = states('input_select.motion_sensor_entities') %}
+          {{ has_value(data) and state_attr(data, 'status') == 'ok'
+             and state_attr(data, 'source_entity') == selected
+             and state_attr(data, 'editable') == true }}
+
       - name: Hue motion sensor schedule enabled
         unique_id: hue_motion_sensor_schedule_enabled
         default_entity_id: binary_sensor.hue_motion_sensor_schedule_enabled
@@ -255,6 +287,7 @@ template:
           room: "{{ trigger.event.data.schedule.get('room') }}"
           timezone: "{{ trigger.event.data.schedule.get('timezone') }}"
           enabled: "{{ trigger.event.data.schedule.get('enabled') }}"
+          editable: "{{ trigger.event.data.schedule.get('editable', false) }}"
           service_enabled: "{{ trigger.event.data.schedule.get('service_enabled') }}"
           area_enabled: "{{ trigger.event.data.schedule.get('area_enabled') }}"
           health: "{{ trigger.event.data.schedule.get('health') }}"
@@ -262,6 +295,82 @@ template:
           timeslots: "{{ trigger.event.data.schedule.get('timeslots', []) }}"
 
 automation:
+  # Invalidate first. The same numbered slot can refer to a different schedule after refresh.
+  - id: hue_motion_schedule_reset_editor
+    alias: 'Hue motion schedule: Reset editor on new data'
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: sensor.hue_motion_sensor_schedule
+      - trigger: state
+        entity_id: input_select.motion_sensor_entities
+        to: null
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.hue_motion_schedule_edit
+        data:
+          value: ""
+      - action: input_select.set_options
+        target:
+          entity_id: input_select.hue_motion_schedule_slot
+        data:
+          options: >-
+            {% set data = 'sensor.hue_motion_sensor_schedule' %}
+            {% set ns = namespace(options=['Choose a slot']) %}
+            {% if has_value(data) and state_attr(data, 'editable') == true
+                  and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') %}
+              {% for row in state_attr(data, 'timeslots') or [] %}
+                {% set ns.options = ns.options + [row.slot ~ ' - ' ~ row.start] %}
+              {% endfor %}
+            {% endif %}
+            {{ ns.options }}
+      - action: input_select.select_first
+        target:
+          entity_id: input_select.hue_motion_schedule_slot
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.hue_motion_schedule_start
+        data:
+          time: "00:00:00"
+
+  - id: hue_motion_schedule_stage_slot
+    alias: 'Hue motion schedule: Load selected start time'
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_select.hue_motion_schedule_slot
+        to: null
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.hue_motion_schedule_edit
+        data:
+          value: ""
+      - variables:
+          data_entity: sensor.hue_motion_sensor_schedule
+          choice: "{{ states('input_select.hue_motion_schedule_slot') }}"
+          slot: "{{ choice.split(' - ')[0] | int(0) }}"
+          rows: "{{ state_attr(data_entity, 'timeslots') or [] }}"
+          revision: "{{ state_attr(data_entity, 'revision') }}"
+      - condition: template
+        value_template: >-
+          {{ is_state('binary_sensor.hue_motion_schedule_editable', 'on')
+             and revision is string and 0 < slot <= rows | count
+             and choice == (slot ~ ' - ' ~ rows[slot-1].start) }}
+      - action: input_datetime.set_datetime
+        target:
+          entity_id: input_datetime.hue_motion_schedule_start
+        data:
+          time: "{{ rows[slot-1].start ~ ':00' }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.hue_motion_schedule_edit
+        data:
+          value: "{{ revision ~ ':' ~ choice }}"
+
   - id: hue_motion_sensor_schedule_selection_changed
     alias: 'Hue motion sensor: Read schedule on selection'
     mode: restart
@@ -339,7 +448,7 @@ script:
     sequence:
       - variables:
           selected: "{{ entity_id | default('') }}"
-          motion_target: >-
+          motion_target: &hue_motion_schedule_target >-
             {% if selected is string and selected.startswith('binary_sensor.')
                   and selected in integration_entities('hue')
                   and state_attr(selected, 'device_class') == 'motion' %}
@@ -372,6 +481,103 @@ script:
                else failure }}
       - stop: Schedule read complete
         response_variable: schedule
+
+  hue_motion_sensor_set_timeslot:
+    alias: 'Hue motion sensor: Set schedule start time'
+    description: Change one existing fixed start using the revision from a schedule read.
+    mode: queued
+    fields:
+      entity_id:
+        name: Motion sensor or area
+        required: true
+        selector:
+          entity:
+            filter:
+              - integration: hue
+                domain: binary_sensor
+                device_class: motion
+      slot:
+        name: Slot number
+        required: true
+        selector:
+          number:
+            min: 1
+            mode: box
+            step: 1
+      revision:
+        name: Schedule revision
+        required: true
+        selector:
+          text:
+      start_time:
+        name: Start time (HH:MM)
+        required: true
+        selector:
+          text:
+    sequence:
+      - variables:
+          selected: "{{ entity_id | default('') }}"
+          motion_target: *hue_motion_schedule_target
+      - if: >-
+          {{ not motion_target or slot is not number or slot is boolean or slot < 1
+             or slot != slot | int(0) or revision is not string or start_time is not string }}
+        then:
+          - stop: Provide a Hue motion entity, whole slot number, revision and HH:MM start.
+            error: true
+      - action: shell_command.hue_motion_sensor_set_timeslot
+        data:
+          motion_target: "{{ dict(motion_target, slot=slot | int, revision=revision, start_time=start_time) }}"
+        response_variable: result
+        continue_on_error: true
+      - variables:
+          response: "{{ result.stdout | from_json({}) if result is defined and result.stdout is string else {} }}"
+      - if: "{{ selected == states('input_select.motion_sensor_entities') }}"
+        then:
+          - action: script.turn_on
+            target:
+              entity_id: script.hue_motion_sensor_refresh_schedule
+      - if: >-
+          {{ result is not defined or result.returncode | default(1) != 0
+             or response is not mapping or response.get('status') != 'ok'
+             or response.get('source_entity') != selected or response.get('changed') is not boolean }}
+        then:
+          - action: persistent_notification.create
+            data:
+              notification_id: hue_motion_schedule_write_error
+              title: Hue schedule change failed
+              message: >-
+                {{ response.get('error') if response is mapping and response.get('error')
+                   else 'Check Hue and refresh the schedule before retrying.' }}
+          - stop: Schedule change could not be confirmed. Check notifications.
+            error: true
+      - stop: Schedule start verified
+        response_variable: response
+
+  hue_motion_sensor_apply_schedule:
+    alias: 'Hue motion sensor: Apply start time'
+    mode: single
+    sequence:
+      - variables:
+          selected: "{{ states('input_select.motion_sensor_entities') }}"
+          choice: "{{ states('input_select.hue_motion_schedule_slot') }}"
+          slot: "{{ choice.split(' - ')[0] | int(0) }}"
+          clock: "{{ states('input_datetime.hue_motion_schedule_start') }}"
+          revision: "{{ state_attr('sensor.hue_motion_sensor_schedule', 'revision') }}"
+      - if: >-
+          {{ not is_state('binary_sensor.hue_motion_schedule_editable', 'on')
+             or state_attr('sensor.hue_motion_sensor_schedule', 'source_entity') != selected
+             or slot < 1 or revision is not string or not clock.endswith(':00')
+             or states('input_text.hue_motion_schedule_edit') != (revision ~ ':' ~ choice) }}
+        then:
+          - stop: Select a current slot and a start with zero seconds before applying.
+            error: true
+      - action: script.hue_motion_sensor_set_timeslot
+        data:
+          entity_id: "{{ selected }}"
+          slot: "{{ slot }}"
+          revision: "{{ revision }}"
+          start_time: "{{ clock[:5] }}"
+        response_variable: verified
 
   hue_motion_sensor_refresh_schedule:
     alias: 'Hue motion sensor: Refresh schedule'

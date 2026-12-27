@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Read Hue motion schedules, adjust sensitivity and register a local bridge.
+"""Read Hue motion schedules, edit start times, adjust sensitivity and register a local bridge.
 
 Usage: python3 /config/utils/hue-motion-sensor-hub-data.py --help
 Inputs: base64 JSON with one sensor for read/set or Hue Bridge candidates for registration.
 Use --diagnose for an anonymous GET-only summary of all registered bridges.
 Use --read-schedule with --target-b64 for a GET-only physical or area schedule.
+Use --set-timeslot with the same target plus slot, revision and start_time (HH:MM).
+It writes one existing start time and verifies the complete schedule by reading it back.
 Schedule output contains local labels and times. Keep it private.
 Outputs: JSON sensor data or public bridge labels. Diagnostics omit credentials.
 Registration creates a Hue user and saves a private file in /config/data.
@@ -13,8 +15,9 @@ Only --set changes sensitivity. Physical sensors use v1 and a Zigbee address.
 MotionAware uses v2 and reads Home Assistant's entity registry for service IDs.
 Requires Python 3.9+, a writable configuration directory and a local Hue Bridge.
 Author: Torsten Juul-Jensen
-Version: 2.6.0
+Version: 2.7.0
 Changelog:
+    2.7.0: Edit one fixed start time with revision checks and verified readback.
     2.6.0: Read existing fixed-time schedules for physical sensors and MotionAware.
     2.5.0: Discover MotionAware areas and verify individual service changes.
     2.3.4: Forget one confirmed local registration, even when its bridge is offline.
@@ -34,6 +37,7 @@ import argparse
 import base64
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
 import hashlib
 import http.client
 from ipaddress import IPv4Address, IPv4Network
@@ -47,7 +51,7 @@ import tempfile
 from urllib.parse import quote
 
 
-VERSION = "2.6.0"
+VERSION = "2.7.0"
 ENTITY_REGISTRY = Path("/config/.storage/core.entity_registry")
 RESOURCE_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 SERVICES = ("convenience", "security")
@@ -657,23 +661,89 @@ def schedule_slots(bridge, motion):
     return room, result
 
 
-def read_schedule(bridge, target):
+def schedule_revision(target, instance):
+    config = instance["configuration"]
+    identity = [target["entry"], config["source"], config["motion"]["motion_service"],
+                instance["id"], instance["script_id"], instance["enabled"], config]
+    return hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def schedule_snapshot(bridge, target):
+    """Keep the original Hue configuration private, separate from the HA response."""
     try:
         source, service, info = schedule_source(bridge, target)
         instance = schedule_instance(bridge, source, service)
         if instance is None:
-            return dict(info, status="not_configured", enabled=None, timeslot_count=0, timeslots=[])
+            return dict(info, status="not_configured", enabled=None, editable=False,
+                        timeslot_count=0, timeslots=[]), None
         config = instance["configuration"]
         room, slots = schedule_slots(bridge, config["motion"])
         zone = request(bridge, "GET", "/config").get("timezone")
-        identity = [target["entry"], source, service, instance["id"], instance["script_id"],
-                    instance["enabled"], config]
-        revision = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode())
+        reference("behavior_instance", instance["id"])
+        editable = instance["enabled"] and (info["kind"] == "Physical"
+                                            or (info["area_enabled"] and info["health"] == "healthy"))
         return dict(info, status="ok", room=room, enabled=instance["enabled"],
-                    timezone=zone if isinstance(zone, str) else None, revision=revision.hexdigest(),
-                    timeslot_count=len(slots), timeslots=slots)
+                    timezone=zone if isinstance(zone, str) else None, editable=editable,
+                    revision=schedule_revision(target, instance),
+                    timeslot_count=len(slots), timeslots=slots), instance
     except (AttributeError, KeyError, TypeError, IndexError):
         raise ScheduleError("Incomplete Hue schedule or resource data.") from None
+
+
+def read_schedule(bridge, target):
+    return schedule_snapshot(bridge, target)[0]
+
+
+def set_timeslot(bridge, target):
+    """Write at most once. A missing acknowledgement still requires a fresh read."""
+    slot, start, revision = target["slot"], target["start_time"], target["revision"]
+    schedule_require(type(slot) is int and slot > 0 and isinstance(start, str)
+                     and re.fullmatch(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]", start)
+                     and isinstance(revision, str) and re.fullmatch(r"[0-9a-f]{64}", revision),
+                     "Supply a slot number, revision and start time in HH:MM.")
+    before, instance = schedule_snapshot(bridge, target)
+    schedule_require(before["editable"], "This schedule is unavailable for editing.")
+    if before["revision"] != revision:
+        raise ScheduleError("Schedule changed. Refresh and review the slot.", "conflict")
+    starts = [row["start"] for row in before["timeslots"]]
+    schedule_require(slot <= len(starts), "Select an existing slot.")
+    index = slot - 1
+    old = starts[index]
+    if old == start:
+        return dict(before, changed=False)
+    # Preserve the clock order even with two slots or a rotated list across midnight.
+    schedule_require(not any(min(old, start) <= t <= max(old, start)
+                             for i, t in enumerate(starts) if i != index),
+                     "The start time would cross or duplicate another slot.")
+    expected = deepcopy(instance)
+    config = expected["configuration"]
+    clock = config["motion"]["when"]["timeslots"][index]["start_time"]["time"]
+    clock.update(hour=int(start[:2]), minute=int(start[3:]))
+    expected_revision = schedule_revision(target, expected)
+    ref = reference("behavior_instance", instance["id"])
+    # Recheck after resolving rooms, scenes and the local clock.
+    latest = schedule_instance(bridge, config["source"], config["motion"]["motion_service"])
+    if not latest or any(latest.get(k) != instance[k]
+                         for k in ("id", "script_id", "enabled", "configuration")):
+        raise ScheduleError("Schedule changed. Refresh and review the slot.", "conflict")
+
+    acknowledged = False
+    try:
+        reply = v2(bridge, "behavior_instance/" + ref["rid"], {"configuration": config})
+        acknowledged = (len(reply) == 1 and reply[0].get("rid") == ref["rid"]
+                        and reply[0].get("rtype") == ref["rtype"])
+    except (BridgeError, OSError, ValueError, http.client.HTTPException):
+        pass
+    try:
+        after = read_schedule(bridge, target)
+    except (BridgeError, OSError, ValueError, http.client.HTTPException):
+        after = {}
+    expected_rows = deepcopy(before["timeslots"])
+    expected_rows[index]["start"] = expected_rows[index - 1]["end"] = start
+    if not acknowledged or after != dict(before, revision=expected_revision, timeslots=expected_rows):
+        raise ScheduleError("Write not confirmed. Check Hue and refresh before retrying.",
+                            "verification_failed")
+    return dict(after, changed=True)
 
 
 def registration_candidates(encoded: str) -> list:
@@ -900,6 +970,8 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_argument("--read", action="store_true", help="Read the selected motion sensor")
     actions.add_argument("--read-schedule", action="store_true",
                          help="Read existing physical or MotionAware time slots without changing Hue")
+    actions.add_argument("--set-timeslot", action="store_true",
+                         help="Verify and change one existing start using slot, revision and start_time")
     actions.add_argument("--set", metavar="LEVEL", help="Write a supported level and verify it")
     args = parser.parse_args(argv)
     if args.renew is not None and args.register is None:
@@ -922,15 +994,18 @@ def main(argv: list[str] | None = None) -> int:
             result = register(bridges, candidates, args.register, args.renew)
         else:
             target = parse_target(args.target_b64 or "")
-            if args.read_schedule:
+            if args.read_schedule or args.set_timeslot:
                 entity = target["entity"]
-                if set(target) != {"entity", "entry", "area" if target.get("area") else "mac"}:
+                fields = {"entity", "entry", "area" if target.get("area") else "mac"}
+                if args.set_timeslot:
+                    fields.update(("slot", "revision", "start_time"))
+                if set(target) != fields:
                     raise ScheduleError("Unexpected schedule target fields.")
             bridge = bridges.get(target["entry"])
             if bridge is None:
                 raise BridgeError("Register the selected sensor's bridge first.")
-            if args.read_schedule:
-                result = read_schedule(bridge, target)
+            if args.read_schedule or args.set_timeslot:
+                result = set_timeslot(bridge, target) if args.set_timeslot else read_schedule(bridge, target)
                 result.update(source_entity=entity, hub=display_names(bridges)[target["entry"]])
             elif args.read:
                 result = read_sensor(bridge, target)
@@ -947,7 +1022,7 @@ def main(argv: list[str] | None = None) -> int:
         message = str(error)
     except (OSError, ValueError, http.client.HTTPException):
         message = "Check the Hue Bridge connection and private registration file."
-    if args.read_schedule:
+    if args.read_schedule or args.set_timeslot:
         print(json.dumps(dict(status="unavailable", source_entity=entity, timeslots=[],
                               error="Check the Hue entity, bridge connection and registration.")))
         return 1

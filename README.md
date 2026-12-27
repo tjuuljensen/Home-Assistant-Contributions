@@ -14,7 +14,7 @@ by type, with links to the source files, companion scripts and guides.
 | [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
 | [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
 | [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
-| [Adjust Hue motion sensitivity and view schedules](#adjust-hue-motion-sensitivity) | The Philips Hue integration and either a bridge-connected motion sensor or a MotionAware area on a Hue Bridge Pro |
+| [Adjust Hue motion sensitivity and edit start times](#adjust-hue-motion-sensitivity) | The Philips Hue integration and either a bridge-connected motion sensor or a MotionAware area on a Hue Bridge Pro |
 | [Track days spent at a location](#track-days-spent-at-a-location) | A person and a zone, such as Work |
 | [Check the pollen forecast in Denmark](#check-the-pollen-forecast-in-denmark) | Your region and the pollen types you care about |
 | [Follow local fire service reports in Denmark](#follow-local-fire-service-reports-in-denmark) | ODIN feeds and the Feedparser integration |
@@ -102,10 +102,14 @@ from the source after copying it. Repeating a copy can create duplicates.
 
 ## Adjust Hue motion sensitivity
 
-**Version 2.6.0** lets you [view Hue motion schedules](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#read-a-motion-schedule)
-for physical sensors and MotionAware areas. The dashboard shows the current
-time slot, scene and turn-off delay. Edit schedules in the Hue app, then
-select **Refresh schedule** in Home Assistant.
+**Version 2.7.0** lets you [change a schedule start time](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#edit-a-schedule-start-time)
+for a physical Hue motion sensor or a MotionAware area. Select an existing
+time slot, set its new start and confirm **Apply start time**. The previous
+slot ends at the new start. Scenes, timeouts and sensitivity stay the same.
+
+You can also [edit a start time from an automation](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#change-a-time-from-an-automation).
+Read the schedule first so the change uses its current revision. Use the
+Hue app to create schedules or add slots.
 
 For [MotionAware areas on Hue Bridge Pro](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#adjust-a-motionaware-area),
 you can adjust convenience and security sensitivity separately.
@@ -123,9 +127,10 @@ Install the [YAML package](packages/hue_motion_sensor_sensitivity/hue_motion_sen
 and [Python helper](utils/hue-motion-sensor-hub-data.py) together. The helper
 requires Python 3.9+ and stores bridge credentials under `/config/data/`.
 
-**Upgrading from 2.5.0?** Keep your registrations on the same bridges.
+**Upgrading from 2.6.0?** Keep your registrations on the same bridges.
 Update both files, check the configuration and restart Home Assistant.
-Append the last two cards from the [daily dashboard stack](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
+Append the final **Edit schedule** card from the
+[daily dashboard stack](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
 to your existing stack. The [upgrade guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#upgrade-and-rollback)
 covers older versions. The [read-only report](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#read-only-compatibility-report)
 shows physical sensor ranges and the status of both MotionAware services.
@@ -330,7 +335,7 @@ for file locations.
 | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) | `/config/custom_templates/` | Select batteries and format alerts |
 | [`odin.jinja`](custom_templates/odin.jinja) | `/config/custom_templates/` | Filter, count and format incident reports |
 | [`set_state.py`](python_scripts/set_state.py) | `/config/python_scripts/` | Temporarily edit states and attributes with `python_script.set_state` |
-| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Check compatibility, adjust sensitivity and read schedules for Hue sensors and MotionAware areas |
+| [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) | `/config/utils/` | Check compatibility, adjust sensitivity and edit schedule start times for Hue sensors and MotionAware areas |
 | [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) | `/config/packages/` | Write visit records to CSV |
 | [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) | `/config/utils/` | Calculate monthly and yearly totals from CSV |
 | [`Send-LaptopBatteryStatus.ps1`](blueprints/device_charge_control/scripts/Send-LaptopBatteryStatus.ps1) | Windows laptop | Send battery and power readings to Home Assistant |
