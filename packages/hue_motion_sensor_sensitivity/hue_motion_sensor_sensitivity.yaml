@@ -3,6 +3,7 @@
 # Enter the bridge IP and register it, then use the dashboard or
 # call script.hue_motion_sensor_set_sensitivity with entity_id and sensitivity.
 # For areas, motion_service defaults to convenience. Security requires explicit selection.
+# Read Hue time slots with script.hue_motion_sensor_get_schedule. Schedules are read-only.
 # Registration creates a bridge user and a private file under /config/data.
 # Only explicit write actions change sensitivity. Refresh caches names locally.
 # Requires the Hue integration and /config/utils/hue-motion-sensor-hub-data.py.
@@ -11,6 +12,7 @@
 # Author: Torsten Juul-Jensen
 #
 # Changelog
+# 2.6.0 (2026-12-27) Read physical and MotionAware schedules independently of sensitivity.
 # 2.5.0 (2026-12-21) Discover MotionAware areas and verify one service change at a time.
 # 2.3.4 (2026-12-15) Confirm removal of one local registration and refresh selectors.
 # 2.3.3 (2026-12-14) Accept either Hue Hub or Hue Bridge with the saved number.
@@ -76,6 +78,9 @@ input_select:
     options: ["Undefined"]
 
 shell_command:
+  hue_motion_sensor_read_schedule: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py --read-schedule
+    --target-b64 '{{ motion_target | to_json | base64_encode }}'
   hue_motion_sensor_discover_areas: python3 /config/utils/hue-motion-sensor-hub-data.py --areas
   hue_motion_sensor_diagnose: python3 /config/utils/hue-motion-sensor-hub-data.py --diagnose
   hue_motion_sensor_list_hubs: python3 /config/utils/hue-motion-sensor-hub-data.py --list
@@ -163,7 +168,114 @@ template:
           {{ levels.index(selected) if selected in levels else none }}
         icon: mdi:pound
 
+      - name: Hue motion sensor active slot
+        unique_id: hue_motion_sensor_active_slot
+        default_entity_id: sensor.hue_motion_sensor_active_slot
+        icon: mdi:clock-outline
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_schedule' %}
+          {% set current = now() %}
+          {% set clock = current.strftime('%H:%M') %}
+          {% set ns = namespace(slot=none) %}
+          {% if has_value(data) and state_attr(data, 'status') == 'ok'
+                and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities')
+                and state_attr(data, 'enabled') == true
+                and state_attr(data, 'timezone') == current.tzinfo | string %}
+            {% for row in state_attr(data, 'timeslots') or [] %}
+              {% if (row.start <= clock < row.end) or
+                    (row.start >= row.end and (clock >= row.start or clock < row.end)) %}
+                {% set ns.slot = row.slot %}
+              {% endif %}
+            {% endfor %}
+          {% endif %}
+          {{ ns.slot }}
+
+      - name: Hue motion sensor next change
+        unique_id: hue_motion_sensor_next_change
+        default_entity_id: sensor.hue_motion_sensor_next_change
+        icon: mdi:clock-end
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_schedule' %}
+          {% set rows = state_attr(data, 'timeslots') or [] %}
+          {% set slot = states('sensor.hue_motion_sensor_active_slot') | int(0) %}
+          {{ rows[slot-1].end if 0 < slot <= rows | count and rows | count > 1
+             and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') else none }}
+
+      - name: Hue motion sensor active scene
+        unique_id: hue_motion_sensor_active_scene
+        default_entity_id: sensor.hue_motion_sensor_active_scene
+        icon: mdi:palette
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_schedule' %}
+          {% set rows = state_attr(data, 'timeslots') or [] %}
+          {% set slot = states('sensor.hue_motion_sensor_active_slot') | int(0) %}
+          {{ (rows[slot-1].scene or rows[slot-1].on_motion) if 0 < slot <= rows | count
+             and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') else none }}
+
+      - name: Hue motion sensor active timeout
+        unique_id: hue_motion_sensor_active_timeout
+        default_entity_id: sensor.hue_motion_sensor_active_timeout
+        unit_of_measurement: min
+        icon: mdi:timer-outline
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_schedule' %}
+          {% set rows = state_attr(data, 'timeslots') or [] %}
+          {% set slot = states('sensor.hue_motion_sensor_active_slot') | int(0) %}
+          {{ rows[slot-1].timeout if 0 < slot <= rows | count
+             and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') else none }}
+
+    binary_sensor:
+      - name: Hue motion sensor schedule enabled
+        unique_id: hue_motion_sensor_schedule_enabled
+        default_entity_id: binary_sensor.hue_motion_sensor_schedule_enabled
+        state: >-
+          {% set data = 'sensor.hue_motion_sensor_schedule' %}
+          {{ state_attr(data, 'enabled') if has_value(data)
+             and state_attr(data, 'source_entity') == states('input_select.motion_sensor_entities') else none }}
+
+  # Only the selected-target refresh publishes a snapshot. Automation reads stay private.
+  - triggers:
+      - trigger: event
+        event_type: hue_motion_sensor_schedule_result
+    conditions:
+      - condition: template
+        value_template: "{{ trigger.event.data.schedule.source_entity == states('input_select.motion_sensor_entities') }}"
+    sensor:
+      - name: Hue motion sensor schedule
+        unique_id: hue_motion_sensor_schedule
+        default_entity_id: sensor.hue_motion_sensor_schedule
+        icon: mdi:calendar-clock
+        state: "{{ trigger.event.data.schedule.get('timeslot_count') }}"
+        attributes:
+          source_entity: "{{ trigger.event.data.schedule.source_entity }}"
+          status: "{{ trigger.event.data.schedule.status }}"
+          error: "{{ trigger.event.data.schedule.get('error') }}"
+          kind: "{{ trigger.event.data.schedule.get('kind') }}"
+          hub: "{{ trigger.event.data.schedule.get('hub') }}"
+          room: "{{ trigger.event.data.schedule.get('room') }}"
+          timezone: "{{ trigger.event.data.schedule.get('timezone') }}"
+          enabled: "{{ trigger.event.data.schedule.get('enabled') }}"
+          service_enabled: "{{ trigger.event.data.schedule.get('service_enabled') }}"
+          area_enabled: "{{ trigger.event.data.schedule.get('area_enabled') }}"
+          health: "{{ trigger.event.data.schedule.get('health') }}"
+          revision: "{{ trigger.event.data.schedule.get('revision') }}"
+          timeslots: "{{ trigger.event.data.schedule.get('timeslots', []) }}"
+
 automation:
+  - id: hue_motion_sensor_schedule_selection_changed
+    alias: 'Hue motion sensor: Read schedule on selection'
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_select.motion_sensor_entities
+        to: null
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: script.turn_on
+        target:
+          entity_id: script.hue_motion_sensor_refresh_schedule
+
   - id: hue_motion_sensor_populate_selectors
     alias: 'Hue motion sensor: Fill input selects with data'
     triggers:
@@ -210,6 +322,79 @@ automation:
     mode: queued
 
 script:
+  hue_motion_sensor_get_schedule:
+    alias: 'Hue motion sensor: Get schedule'
+    description: Read an existing Hue schedule without changing the dashboard selection.
+    mode: parallel
+    fields:
+      entity_id:
+        name: Motion sensor or area
+        required: true
+        selector:
+          entity:
+            filter:
+              - integration: hue
+                domain: binary_sensor
+                device_class: motion
+    sequence:
+      - variables:
+          selected: "{{ entity_id | default('') }}"
+          motion_target: >-
+            {% if selected is string and selected.startswith('binary_sensor.')
+                  and selected in integration_entities('hue')
+                  and state_attr(selected, 'device_class') == 'motion' %}
+              {% set links = device_attr(selected, 'connections') or [] %}
+              {% set macs = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
+              {% set base = dict(entity=selected, entry=config_entry_id(selected)) %}
+              {{ dict(base, area=true) if not macs else
+                 (dict(base, mac=macs[0]) if macs | count == 1 else {}) }}
+            {% else %}
+              {{ {} }}
+            {% endif %}
+          failure: >-
+            {{ dict(status='unavailable', source_entity=selected, timeslots=[],
+                    error='Check the selected Hue entity and bridge registration.') }}
+      - if: "{{ not motion_target }}"
+        then:
+          - stop: Invalid schedule target
+            response_variable: failure
+      - action: shell_command.hue_motion_sensor_read_schedule
+        data:
+          motion_target: "{{ motion_target }}"
+        response_variable: result
+        continue_on_error: true
+      - variables:
+          payload: "{{ result.stdout | from_json({}) if result is defined and result.stdout is string else {} }}"
+          schedule: >-
+            {{ payload if payload is mapping and payload.get('source_entity') == selected
+               and ((result.returncode == 0 and payload.get('status') in ['ok', 'not_configured'])
+                    or payload.get('status') in ['ambiguous', 'unsupported', 'unavailable'])
+               else failure }}
+      - stop: Schedule read complete
+        response_variable: schedule
+
+  hue_motion_sensor_refresh_schedule:
+    alias: 'Hue motion sensor: Refresh schedule'
+    mode: restart
+    sequence:
+      - variables:
+          selected: "{{ states('input_select.motion_sensor_entities') }}"
+      - event: hue_motion_sensor_schedule_result
+        event_data:
+          schedule: "{{ dict(source_entity=selected, status='loading') }}"
+      - action: script.hue_motion_sensor_get_schedule
+        data:
+          entity_id: "{{ selected }}"
+        response_variable: result
+        continue_on_error: true
+      - condition: template
+        value_template: "{{ selected == states('input_select.motion_sensor_entities') }}"
+      - event: hue_motion_sensor_schedule_result
+        event_data:
+          schedule: >-
+            {{ result if result is mapping and result.get('source_entity') == selected
+               else dict(source_entity=selected, status='unavailable', error='Refresh the schedule.') }}
+
   hue_motion_sensor_set_active_hub_credentials:
     alias: 'Hue motion sensor: Load saved bridge IP'
     description: Display the saved address and registration status for setup only.
@@ -434,6 +619,9 @@ script:
       # A changed selection already triggers the read automation.
       - if: "{{ previous == states('input_select.motion_sensor_entities') }}"
         then:
+          - action: script.turn_on
+            target:
+              entity_id: script.hue_motion_sensor_refresh_schedule
           - action: script.hue_motion_sensor_refresh_selection
             data:
               preserve_edit: "{{ name_edit is defined or refreshed.removed is defined }}"

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""Read or change Hue motion sensitivity and register a local bridge.
+"""Read Hue motion schedules, adjust sensitivity and register a local bridge.
 
 Usage: python3 /config/utils/hue-motion-sensor-hub-data.py --help
 Inputs: base64 JSON with one sensor for read/set or Hue Bridge candidates for registration.
 Use --diagnose for an anonymous GET-only summary of all registered bridges.
+Use --read-schedule with --target-b64 for a GET-only physical or area schedule.
+Schedule output contains local labels and times. Keep it private.
 Outputs: JSON sensor data or public bridge labels. Diagnostics omit credentials.
 Registration creates a Hue user and saves a private file in /config/data.
 Name refresh, local aliases and confirmed removal update only that file.
@@ -11,8 +13,9 @@ Only --set changes sensitivity. Physical sensors use v1 and a Zigbee address.
 MotionAware uses v2 and reads Home Assistant's entity registry for service IDs.
 Requires Python 3.9+, a writable configuration directory and a local Hue Bridge.
 Author: Torsten Juul-Jensen
-Version: 2.5.0
+Version: 2.6.0
 Changelog:
+    2.6.0: Read existing fixed-time schedules for physical sensors and MotionAware.
     2.5.0: Discover MotionAware areas and verify individual service changes.
     2.3.4: Forget one confirmed local registration, even when its bridge is offline.
     2.3.3: Allow a bridge's own Hue Hub or Hue Bridge number as a display name.
@@ -44,7 +47,7 @@ import tempfile
 from urllib.parse import quote
 
 
-VERSION = "2.5.0"
+VERSION = "2.6.0"
 ENTITY_REGISTRY = Path("/config/.storage/core.entity_registry")
 RESOURCE_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 SERVICES = ("convenience", "security")
@@ -514,6 +517,165 @@ def matching_sensor(sensors: dict, address: str) -> tuple[str, dict]:
     return key, device
 
 
+class ScheduleError(BridgeError):
+    def __init__(self, message, status="unsupported"):
+        super().__init__(message)
+        self.status = status
+
+
+def schedule_require(condition, message="Unsupported Hue schedule format."):
+    if not condition:
+        raise ScheduleError(message)
+
+
+def single_resource(rows, description):
+    if len(rows) > 1:
+        raise ScheduleError(f"Multiple matching {description}.", "ambiguous")
+    schedule_require(rows, f"Missing or inconsistent {description}.")
+    return rows[0]
+
+
+def reference(kind, rid):
+    schedule_require(isinstance(rid, str) and re.fullmatch(RESOURCE_ID, rid))
+    return {"rtype": kind, "rid": rid}
+
+
+def resolve_resource(rows, ref):
+    kind = ref["rtype"]
+    row = single_resource([r for r in rows if r.get("id") == ref["rid"]], kind)
+    schedule_require(row.get("type") == kind)
+    return row
+
+
+def schedule_source(bridge, target):
+    """Resolve the device and service together. An area entity can point at security."""
+    uid = registry_services().get((target["entry"], target["entity"]))
+    if not uid:
+        raise BridgeError("Check the registered Hue motion entity.")
+    if target.get("area"):
+        area = area_links(v2(bridge, AREA)).get(uid)
+        schedule_require(area, "The selected entity does not identify a MotionAware area.")
+        source = reference(AREA, area["id"])
+        kind = "convenience_area_motion"
+        ref = single_resource([r for r in area["services"] if r.get("rtype") == kind], kind)
+        service = reference(kind, ref["rid"])
+        if uid != service["rid"]:
+            security = resolve_resource(v2(bridge, "security_area_motion"),
+                                        reference("security_area_motion", uid))
+            schedule_require(security.get("owner") == source)
+        motion = resolve_resource(v2(bridge, kind), service)
+        schedule_require(motion.get("owner") == source)
+        schedule_require(type(area.get("enabled")) is bool)
+        info = {"kind": "MotionAware", "area_enabled": area["enabled"],
+                "health": area.get("health", "unknown")}
+    else:
+        sensors = request(bridge, "GET", "/sensors/")
+        if not isinstance(sensors, dict):
+            raise BridgeError("Sensor list unavailable.")
+        key, _ = matching_sensor(sensors, target["mac"])
+        motion = single_resource([m for m in v2(bridge, "motion")
+                                  if m.get("id_v1") == "/sensors/" + key], "motion service")
+        service = reference("motion", uid)
+        schedule_require(motion.get("type") == "motion" and motion.get("id") == uid)
+        source = reference("device", motion["owner"]["rid"])
+        schedule_require(motion["owner"] == source)
+        device = resolve_resource(v2(bridge, "device"), source)
+        schedule_require(device["services"].count(service) == 1, "Inconsistent device ownership.")
+        info = {"kind": "Physical"}
+    schedule_require(type(motion.get("enabled")) is bool)
+    info["service_enabled"] = motion["enabled"]
+    return source, service, info
+
+
+def schedule_instance(bridge, source, service):
+    matches = []
+    for row in v2(bridge, "behavior_instance"):
+        config = row["configuration"]
+        # Other Hue scripts have their own configuration shapes.
+        origin = config.get("source")
+        motion = config.get("motion")
+        link = motion.get("motion_service") if isinstance(motion, dict) else None
+        if not (isinstance(origin, dict) and origin.get("rid") == source["rid"]
+                or isinstance(link, dict) and link.get("rid") == service["rid"]):
+            continue
+        schedule_require(origin == source and link == service, "Incomplete schedule references.")
+        schedule_require(row.get("type") == "behavior_instance" and type(row.get("enabled")) is bool)
+        matches.append(row)
+    return single_resource(matches, "motion schedules") if matches else None
+
+
+def schedule_label(row):
+    name = row["metadata"]["name"]
+    schedule_require(isinstance(name, str) and name.strip() and len(name) <= 255)
+    return name
+
+
+def schedule_slots(bridge, motion):
+    """Keep Hue order. Resolve only single-group, single-action fixed-clock slots."""
+    where = motion["where"]
+    schedule_require(isinstance(where, list) and len(where) == 1, "Expected one room or zone.")
+    group = where[0]["group"]
+    kind = group["rtype"]
+    schedule_require(kind in ("room", "zone") and group == reference(kind, group["rid"]))
+    room = schedule_label(resolve_resource(v2(bridge, kind), group))
+    slots = motion["when"]["timeslots"]
+    schedule_require(isinstance(slots, list) and slots, "Missing time slots.")
+    scenes = None
+    result = []
+    for number, slot in enumerate(slots, 1):
+        start = slot["start_time"]
+        schedule_require(start["type"] == "time", "Only fixed start times are supported.")
+        clock = start["time"]
+        hour, minute = clock["hour"], clock["minute"]
+        schedule_require(type(hour) is int and 0 <= hour < 24 and type(minute) is int
+                         and 0 <= minute < 60 and clock.get("second", 0) == 0)
+        on, off = slot["on_motion"]["recall_single"], slot["on_no_motion"]["recall_single"]
+        schedule_require(isinstance(on, list) and isinstance(off, list) and len(on) == len(off) == 1,
+                         "Multiple or missing actions in a slot.")
+        action, scene = on[0]["action"], None
+        if isinstance(action, dict):
+            ref = action["recall"]
+            schedule_require(ref == reference("scene", ref["rid"]))
+            if scenes is None:
+                scenes = v2(bridge, "scene")
+            row = resolve_resource(scenes, ref)
+            schedule_require(row.get("group") == group, "Scene belongs to another group.")
+            action, scene = "recall_scene", schedule_label(row)
+        else:
+            schedule_require(action == "last_on", "Unsupported motion action.")
+        after = slot["on_no_motion"]["after"]
+        timeout = after["minutes"]
+        schedule_require(type(timeout) is int and timeout >= 0 and set(after) == {"minutes"}
+                         and off[0]["action"] == "all_off", "Unsupported inactivity action or duration.")
+        result.append(dict(slot=number, start=f"{hour:02d}:{minute:02d}", on_motion=action,
+                           scene=scene, timeout=timeout, on_no_motion="all_off"))
+    for index, slot in enumerate(result):
+        result[index - 1]["end"] = slot["start"]
+    schedule_require(len({s["start"] for s in result}) == len(result)
+                     and sum(s["end"] <= s["start"] for s in result) == 1,
+                     "Duplicate or unordered slot starts.")
+    return room, result
+
+
+def read_schedule(bridge, target):
+    try:
+        source, service, info = schedule_source(bridge, target)
+        instance = schedule_instance(bridge, source, service)
+        if instance is None:
+            return dict(info, status="not_configured", enabled=None, timeslot_count=0, timeslots=[])
+        config = instance["configuration"]
+        room, slots = schedule_slots(bridge, config["motion"])
+        zone = request(bridge, "GET", "/config").get("timezone")
+        identity = [target["entry"], source, service, instance["id"], instance["script_id"],
+                    instance["enabled"], config]
+        revision = hashlib.sha256(json.dumps(identity, sort_keys=True, separators=(",", ":")).encode())
+        return dict(info, status="ok", room=room, enabled=instance["enabled"],
+                    timezone=zone if isinstance(zone, str) else None, revision=revision.hexdigest(),
+                    timeslot_count=len(slots), timeslots=slots)
+    except (AttributeError, KeyError, TypeError, IndexError):
+        raise ScheduleError("Incomplete Hue schedule or resource data.") from None
+
+
 def registration_candidates(encoded: str) -> list:
     try:
         candidates = json.loads(base64.b64decode(encoded, validate=True))
@@ -736,10 +898,13 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_argument("--areas", action="store_true", help="Find MotionAware entities on saved bridges")
     actions.add_argument("--register", metavar="IP", help="Identify and add a new bridge by IP")
     actions.add_argument("--read", action="store_true", help="Read the selected motion sensor")
+    actions.add_argument("--read-schedule", action="store_true",
+                         help="Read existing physical or MotionAware time slots without changing Hue")
     actions.add_argument("--set", metavar="LEVEL", help="Write a supported level and verify it")
     args = parser.parse_args(argv)
     if args.renew is not None and args.register is None:
         parser.error("--renew requires --register")
+    entity = None
     try:
         bridges = load_bridges()
         if args.diagnose:
@@ -757,10 +922,17 @@ def main(argv: list[str] | None = None) -> int:
             result = register(bridges, candidates, args.register, args.renew)
         else:
             target = parse_target(args.target_b64 or "")
+            if args.read_schedule:
+                entity = target["entity"]
+                if set(target) != {"entity", "entry", "area" if target.get("area") else "mac"}:
+                    raise ScheduleError("Unexpected schedule target fields.")
             bridge = bridges.get(target["entry"])
             if bridge is None:
                 raise BridgeError("Register the selected sensor's bridge first.")
-            if args.read:
+            if args.read_schedule:
+                result = read_schedule(bridge, target)
+                result.update(source_entity=entity, hub=display_names(bridges)[target["entry"]])
+            elif args.read:
                 result = read_sensor(bridge, target)
                 result["hub"] = display_names(bridges)[target["entry"]]
             else:
@@ -768,10 +940,17 @@ def main(argv: list[str] | None = None) -> int:
                 result = {"sensitivity": updated["sensitivity"], "level": updated["level"]}
         print(json.dumps(result, separators=(",", ":")))
         return 0
+    except ScheduleError as error:
+        print(json.dumps(dict(status=error.status, source_entity=entity, error=str(error), timeslots=[])))
+        return 1
     except BridgeError as error:
         message = str(error)
     except (OSError, ValueError, http.client.HTTPException):
         message = "Check the Hue Bridge connection and private registration file."
+    if args.read_schedule:
+        print(json.dumps(dict(status="unavailable", source_entity=entity, timeslots=[],
+                              error="Check the Hue entity, bridge connection and registration.")))
+        return 1
     if args.read:
         # Clear old attributes even when the bridge is offline or not yet paired.
         print(json.dumps({"device_id": "unknown", "error": message}))

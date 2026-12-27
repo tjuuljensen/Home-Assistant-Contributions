@@ -1,6 +1,10 @@
-# Hue motion sensor sensitivity
+# Hue motion sensor sensitivity and schedules
 
-**Version 2.5.0** lets you adjust a physical Hue motion sensor or a
+**Version 2.6.0** adds [read-only Hue schedules](#read-a-motion-schedule)
+for physical motion sensors and MotionAware. See when each scene is
+scheduled and what happens after motion stops. Hue still runs the schedule.
+
+You can adjust the sensitivity of a physical Hue motion sensor or a
 [MotionAware area](#adjust-a-motionaware-area) from a Home Assistant dashboard
 or automation. On a Hue Bridge Pro, you can change an area's convenience
 sensitivity for everyday lighting while keeping its security sensitivity
@@ -31,6 +35,8 @@ app confirmed sensitivity changes for both indoor sensor models.
 | --- | --- | --- |
 | Hue Bridge V2 (BSB002, square) | Two bridges with existing registrations | Fresh registration on this model |
 | Multiple bridges | Three bridges operating simultaneously | Renewal by name without changing other registrations and cross-bridge targeting after restart |
+| Physical sensor schedules | Six physical sensors without Hue schedules identified on a Bridge Pro. Fixed-time rows tested with simulated data. | Read a configured physical schedule with 2.6.0 on hardware |
+| MotionAware schedules | Bridge Pro returned three schedules with five slots and one area without a schedule. Readable even with convenience detection disabled. | A disabled schedule instance on hardware |
 | Hue Bridge Pro (BSB003) | Fresh registration, six physical sensors and four MotionAware areas read. Physical sensor sensitivity changed and restored. Firmware `2071675010`, API `1.78.0`. | Registration on a bridge with MotionAware areas only |
 | Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
 | Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
@@ -54,9 +60,9 @@ level stayed unchanged during each convenience adjustment.
   sensor for each device or area appears in Home Assistant. ZHA and
   Zigbee2MQTT devices are outside this package's scope.
 - For MotionAware, set up the area in the Hue app on a Bridge Pro first.
-  The helper reads `/config/.storage/core.entity_registry` to match the
-  entity to a local Hue v2 service. It never edits the registry.
-- Physical sensors use the local Hue v1 HTTPS API, a `ZLLPresence` resource
+  MotionAware and schedule reads use `/config/.storage/core.entity_registry`
+  to match the entity to a local Hue v2 service. The helper never edits it.
+- Physical sensitivity uses the local Hue v1 HTTPS API, a `ZLLPresence` resource
   with the matching Zigbee address, and a `sensitivitymax` of 2 or 4.
   Registration matches the 16-digit Hue ID from `GET /api/config` to the
   parent bridge of a motion sensor in Home Assistant.
@@ -88,7 +94,7 @@ entity ID below. The result should be true. The check does not contact the bridg
 1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
    in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
    under the existing `homeassistant:` key if you use that directory layout.
-2. Install the version 2.5.0 YAML package and Python helper together.
+2. Install the version 2.6.0 YAML package and Python helper together.
 
    | File | Destination |
    | --- | --- |
@@ -396,6 +402,88 @@ cards:
               motion_service: security
             confirmation:
               text: Change security sensitivity for the selected MotionAware area?
+  - type: markdown
+    title: Hue motion schedule
+    content: |-
+      {% set data = 'sensor.hue_motion_sensor_schedule' %}
+      {% set status = state_attr(data, 'status') %}
+      {% set current = states('sensor.hue_motion_sensor_active_slot') | int(0) %}
+      {% if state_attr(data, 'source_entity') != states('input_select.motion_sensor_entities') or status == 'loading' %}
+      Select a sensor or wait for its schedule.
+      {% elif status == 'not_configured' %}
+      No schedule configured in Hue.
+      {% elif status != 'ok' or not has_value(data) %}
+      {{ state_attr(data, 'error') or 'Schedule unavailable. Refresh to try again.' }}
+      {% else %}
+      **{{ state_attr(data, 'room') | e }}** · Schedule {{ 'enabled' if state_attr(data, 'enabled') else 'disabled' }}
+
+      {% if state_attr(data, 'kind') == 'MotionAware' %}
+      Area {{ 'enabled' if state_attr(data, 'area_enabled') else 'disabled' }} ({{ state_attr(data, 'health') }}) · Convenience detection {{ 'enabled' if state_attr(data, 'service_enabled') else 'disabled' }}
+      {% else %}
+      Motion detection {{ 'enabled' if state_attr(data, 'service_enabled') else 'disabled' }}
+      {% endif %}
+
+      | From | Until | On motion | After motion |
+      | --- | --- | --- | --- |
+      {% for row in state_attr(data, 'timeslots') or [] -%}
+      | {{ '▶ ' if row.slot == current else '' }}{{ row.start }} | {{ 'All day' if row.start == row.end else row.end }} | {{ (row.scene or 'Last on state') | e | replace('|', '&#124;') }} | Off after {{ row.timeout }} min |
+      {% endfor %}
+      Bridge time · {{ state_attr(data, 'timezone') or 'Time zone unknown' }}
+      {% endif %}
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: script.hue_motion_sensor_refresh_schedule
+        name: Refresh schedule
+```
+
+## Read a motion schedule
+
+Select **Motion sensor or area** in the [daily card](#suggested-lovelace-layout).
+The table shows existing Hue time slots. Use **Refresh schedule** after
+editing in Hue. This reads the selected schedule without resetting a
+pending sensitivity choice. **Refresh sensors and settings** refreshes both.
+
+- The arrow marks the current clock interval of an enabled schedule.
+  A single slot covers the whole day. The last slot wraps to the first.
+  The arrow is hidden if the bridge and Home Assistant time zone names
+  differ or the bridge time zone is unknown.
+- A schedule can be enabled while convenience detection is disabled or
+  the area is recovering. The table shows configured actions, even then.
+  It cannot tell whether a light actually turned on. Security sensitivity
+  is independent of the schedule.
+- **No schedule configured** means Hue returned no matching motion
+  routine. Lighting automations in Home Assistant do not appear here.
+  Ambiguous references, multiple groups, dynamic times, unsupported actions
+  and failed requests show an error instead of an empty schedule.
+- The package reads fixed times, scene recall or last on state, and
+  turn-off delays in minutes. Edit schedules in the Hue app.
+
+`sensor.hue_motion_sensor_schedule` shows the slot count and carries
+`status`, `source_entity`, `room`, `timeslots`, `enabled`, `service_enabled`,
+`timezone` and an opaque `revision`. An absent schedule has count 0.
+During refresh or failure the count is unknown. The
+`binary_sensor.hue_motion_sensor_schedule_enabled` entity reflects the
+schedule itself. The sensors `sensor.hue_motion_sensor_active_slot`,
+`sensor.hue_motion_sensor_next_change`, `sensor.hue_motion_sensor_active_scene`
+and `sensor.hue_motion_sensor_active_timeout` follow the clock locally.
+Next change is a local HH:MM value and stays unknown for a single slot.
+
+Use this action sequence in a script or automation to read a specific
+target without changing the dashboard. Replace the example entity. Check
+`schedule.status` before using the list. Only `ok` has usable slots.
+
+```yaml
+- action: script.hue_motion_sensor_get_schedule
+  data:
+    entity_id: binary_sensor.hallway_motion
+  response_variable: schedule
+- condition: template
+  value_template: >-
+    {{ schedule.status == 'ok' and schedule.enabled and schedule.service_enabled
+       and schedule.get('area_enabled', true) and schedule.get('health', 'healthy') == 'healthy' }}
+- variables:
+    first_start: "{{ schedule.timeslots[0].start }}"
 ```
 
 ## Adjust a MotionAware area
@@ -536,15 +624,16 @@ prevents pairing, then register that bridge again.
 
 ## Upgrade and rollback
 
-### Upgrade from 2.x to 2.5.0
+### Upgrade from 2.x to 2.6.0
 
-1. Back up the private registration file. Install the matching 2.5.0 YAML
+1. Back up the private registration file. Install the matching 2.6.0 YAML
    and Python files, check the configuration and restart Core. Existing
    registrations carry over on the same bridge. If you have replaced the
    physical bridge, [register the new bridge](#register-your-hue-bridges).
    Renewal only works for the original hardware.
 2. Replace the daily card with the [vertical stack](#suggested-lovelace-layout).
-   The previous card only controls physical sensors. If upgrading from
+   From 2.5.0 you can instead append the final two cards for schedules.
+   If upgrading from
    2.3.3 or earlier, add **Remove bridge** and its confirmation dialog from the
    [setup card](#suggested-lovelace-layout). If upgrading from 2.3.1 or
    earlier, also add the three name controls. From 2.2 or earlier, include
@@ -554,6 +643,13 @@ prevents pairing, then register that bridge again.
    bridge names as text. Entity IDs and numbered renewal labels stay the same.
 
 ### Roll back to an earlier 2.x version
+
+For 2.5.0, remove the two schedule cards and any callers of schedule
+scripts or sensors. Restore the matching 2.5.0 package and helper,
+check configuration and restart Core. Keep the existing registrations.
+No schedule restoration is needed.
+
+For versions before 2.5.0, follow the additional steps below.
 
 Pause automations targeting areas and restore any changed levels before
 rolling back. Restore the earlier daily card. Version **2.3.4** accepts the
