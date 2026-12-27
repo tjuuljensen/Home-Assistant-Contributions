@@ -14,35 +14,49 @@
   Inputs:
     threshold: Inclusive upper limit for numeric battery alerts.
     include_unavailable: Include unknown and unavailable sensors in the alert.
+    include_sources: Set false to skip source details for counts or IDs.
 
   Selection rules:
     - Sensor domain with device_class battery.
     - Hidden, restored, and battery_alert_disabled entities are excluded.
 
   Output:
-    battery_alert_data returns JSON with sorted low and unavailable lists.
+    battery_alert_data returns JSON with sorted low and unavailable lists
+    and a source lookup keyed by entity ID.
     battery_alert_message returns a human-readable multi-line summary.
 
   Prerequisites:
     Home Assistant custom template support.
 -#}
 
-{%- macro battery_alert_data(threshold, include_unavailable=false) -%}
+{%- macro battery_alert_data(threshold, include_unavailable=false, include_sources=true) -%}
   {%- set limit = threshold | float(15) -%}
-  {%- set result = namespace(low=[], unavailable=[]) -%}
+  {%- set result = namespace(low=[], unavailable=[], sources=[]) -%}
 
   {%- for sensor in states.sensor
+        | selectattr('attributes.device_class', 'defined')
         | selectattr('attributes.device_class', 'eq', 'battery') -%}
     {%- set excluded =
           is_hidden_entity(sensor.entity_id)
           or sensor.attributes.get('battery_alert_disabled', false)
           or sensor.attributes.get('restored', false) -%}
-    {%- if not excluded -%}
+    {%- set low_battery = is_number(sensor.state) and sensor.state | float(101) <= limit -%}
+    {%- if not excluded and (low_battery or sensor.state | lower in ['unknown', 'unavailable']) -%}
       {%- set name = device_name(sensor.entity_id)
             | default(sensor.name, true)
             | default(sensor.entity_id, true) -%}
       {%- set area = area_name(sensor.entity_id) | default('', true) -%}
-      {%- if is_number(sensor.state) and sensor.state | float(101) <= limit -%}
+      {%- if include_sources -%}
+        {%- set entry = config_entry_id(sensor.entity_id) -%}
+        {%- set result.sources = result.sources + [(sensor.entity_id, dict(
+              name=name,
+              area=area,
+              manufacturer=device_attr(sensor.entity_id, 'manufacturer') or '',
+              model=device_attr(sensor.entity_id, 'model') or '',
+              integration=(config_entry_attr(entry, 'domain') or '') if entry else ''
+            ))] -%}
+      {%- endif -%}
+      {%- if low_battery -%}
         {%- set result.low = result.low + [dict(
               entity_id=sensor.entity_id,
               name=name,
@@ -50,7 +64,7 @@
               value=sensor.state | float,
               display=states(sensor.entity_id, rounded=true, with_unit=true)
             )] -%}
-      {%- elif sensor.state | lower in ['unknown', 'unavailable'] -%}
+      {%- else -%}
         {%- set result.unavailable = result.unavailable + [dict(
               entity_id=sensor.entity_id,
               name=name,
@@ -68,13 +82,26 @@
         include_unavailable=include_unavailable,
         low=low,
         unavailable=unavailable,
+        sources=dict(result.sources),
         low_count=low | count,
         unavailable_count=unavailable | count,
         attention_count=(low | count) + ((unavailable | count) if include_unavailable else 0)
       ) | to_json -}}
 {%- endmacro -%}
 
+{%- macro battery_alert_label(item, sources) -%}
+  {%- set source = sources.get(item.entity_id, {}) -%}
+  {%- set maker = source.get('manufacturer', '') | trim -%}
+  {%- set model = source.get('model', '') | trim -%}
+  {%- if maker and maker | lower not in model | lower -%}
+    {%- set model = (maker ~ ' ' ~ model) | trim -%}
+  {%- endif -%}
+  {%- set origin = model or source.get('integration') or item.entity_id -%}
+  {{- [item.name, item.area, origin] | select | unique | join(' - ') -}}
+{%- endmacro -%}
+
 {%- macro battery_alert_message(data) -%}
+  {%- set sources = data.get('sources', {}) if data is mapping else {} -%}
   {%- set low = data.get('low', []) if data is mapping else [] -%}
   {%- set unavailable = data.get('unavailable', []) if data is mapping else [] -%}
   {%- set include_unavailable = data.get('include_unavailable', false)
@@ -83,9 +110,8 @@
   {%- if low | count > 0 -%}
     {%- set output.lines = output.lines + ['Low batteries:'] -%}
     {%- for item in low %}
-      {%- set location = ' - ' ~ item.area if item.area else '' -%}
       {%- set output.lines = output.lines
-            + ['- ' ~ item.name ~ location ~ ': ' ~ item.display] -%}
+            + ['- ' ~ battery_alert_label(item, sources) ~ ': ' ~ item.display] -%}
     {%- endfor -%}
   {%- endif -%}
   {%- if include_unavailable and unavailable | count > 0 -%}
@@ -94,9 +120,8 @@
     {%- endif -%}
     {%- set output.lines = output.lines + ['Unavailable battery sensors:'] -%}
     {%- for item in unavailable -%}
-      {%- set location = ' - ' ~ item.area if item.area else '' -%}
       {%- set output.lines = output.lines
-            + ['- ' ~ item.name ~ location ~ ': ' ~ item.state] -%}
+            + ['- ' ~ battery_alert_label(item, sources) ~ ': ' ~ item.state] -%}
     {%- endfor -%}
   {%- endif -%}
   {%- if low | count == 0 and (not include_unavailable or unavailable | count == 0) -%}

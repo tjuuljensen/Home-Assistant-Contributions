@@ -4,7 +4,7 @@
 # Purpose:
 #  - Detect numeric-low battery sensors by device class.
 #  - Optionally include unknown and unavailable battery sensors.
-#  - Expose the derived condition as binary_sensor.low_batteries.
+#  - Expose the condition and battery sources on binary_sensor.low_batteries.
 #  - Send a daily warning through a runtime-selected Notify or Persistent path.
 #
 # Requires:
@@ -21,6 +21,9 @@
 ###############################################################################
 # History
 ###############################################################################
+# 3.1.0 (2026-12-26)
+#  - Identify battery devices in messages and expose sources by entity ID
+#
 # 3.0.0 (2026-08-23)
 #  - Replaced the minute-polled old-style group with direct device-class selection
 #  - Replaced the synchronized input boolean with a template binary sensor
@@ -98,7 +101,8 @@ template:
           {% from 'battery_alert.jinja' import battery_alert_data %}
           {% set data = battery_alert_data(
             states('input_number.battery_alert_threshold_max') | float(15),
-            is_state('input_boolean.battery_alert_include_unavailable', 'on')
+            is_state('input_boolean.battery_alert_include_unavailable', 'on'),
+            include_sources=false
           ) | from_json(default={}) %}
           {{ data.get('attention_count', 0) | int(0) > 0 }}
         attributes:
@@ -110,30 +114,41 @@ template:
             {% from 'battery_alert.jinja' import battery_alert_data %}
             {% set data = battery_alert_data(
               states('input_number.battery_alert_threshold_max') | float(15),
-              is_state('input_boolean.battery_alert_include_unavailable', 'on')
+              is_state('input_boolean.battery_alert_include_unavailable', 'on'),
+              include_sources=false
             ) | from_json(default={}) %}
             {{ data.get('low', []) | map(attribute='entity_id') | list }}
           unavailable_battery_entities: >-
             {% from 'battery_alert.jinja' import battery_alert_data %}
             {% set data = battery_alert_data(
               states('input_number.battery_alert_threshold_max') | float(15),
-              is_state('input_boolean.battery_alert_include_unavailable', 'on')
+              is_state('input_boolean.battery_alert_include_unavailable', 'on'),
+              include_sources=false
             ) | from_json(default={}) %}
             {{ data.get('unavailable', []) | map(attribute='entity_id') | list }}
           low_battery_count: >-
             {% from 'battery_alert.jinja' import battery_alert_data %}
             {% set data = battery_alert_data(
               states('input_number.battery_alert_threshold_max') | float(15),
-              is_state('input_boolean.battery_alert_include_unavailable', 'on')
+              is_state('input_boolean.battery_alert_include_unavailable', 'on'),
+              include_sources=false
             ) | from_json(default={}) %}
             {{ data.get('low_count', 0) }}
           unavailable_battery_count: >-
             {% from 'battery_alert.jinja' import battery_alert_data %}
             {% set data = battery_alert_data(
               states('input_number.battery_alert_threshold_max') | float(15),
-              is_state('input_boolean.battery_alert_include_unavailable', 'on')
+              is_state('input_boolean.battery_alert_include_unavailable', 'on'),
+              include_sources=false
             ) | from_json(default={}) %}
             {{ data.get('unavailable_count', 0) }}
+          battery_sources: >-
+            {% from 'battery_alert.jinja' import battery_alert_data %}
+            {% set data = battery_alert_data(
+              states('input_number.battery_alert_threshold_max') | float(15),
+              is_state('input_boolean.battery_alert_include_unavailable', 'on')
+            ) | from_json(default={}) %}
+            {{ data.get('sources', {}) }}
           message: >-
             {% from 'battery_alert.jinja' import battery_alert_data, battery_alert_message %}
             {% set data = battery_alert_data(

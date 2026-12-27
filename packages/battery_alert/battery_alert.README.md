@@ -1,6 +1,6 @@
 # Battery Alert Package
 
-Active - version 3.0.0
+Active - version 3.1.0
 
 Runtime package path: `/config/packages/battery_alert.yaml`
 
@@ -60,12 +60,35 @@ diagnostics:
 - `unavailable_battery_entities`
 - `low_battery_count`
 - `unavailable_battery_count`
+- `battery_sources`
 - `message`
 
 Numeric notification values use
 `states(entity_id, rounded=true, with_unit=true)`. This uses Home Assistant's
 formatted sensor state, including the precision configured for the entity,
 instead of reformatting the raw number in the package.
+
+### Identify a battery
+
+The message shows the device name, area and manufacturer/model, skipping
+duplicate labels. For example, a thermostat named after its room can appear as
+`Office - Danfoss Ally™ Radiator Thermostat: 10 %`. If both manufacturer and
+model are missing, the message uses the integration domain or, as a last
+resort, the entity ID.
+
+Open `binary_sensor.low_batteries` in Developer Tools > States and find the
+sensor ID under `battery_sources`. Each entry contains `name`, `area`,
+`manufacturer`, `model` and `integration` (the configuration entry domain).
+Missing registry fields are empty strings. The lookup covers both entity
+lists, even when unavailable sensors are excluded from notifications.
+
+To inspect one entry in Developer Tools > Template, replace the example ID
+with an ID from either list.
+
+```jinja
+{% set sources = state_attr('binary_sensor.low_batteries', 'battery_sources') or {} %}
+{{ sources.get('sensor.office_battery', {}) | to_json(pretty_print=true) }}
+```
 
 ## Notification Behavior
 
@@ -173,15 +196,14 @@ Additional migration notes:
 
 ## Deployment And Verification
 
-A full Home Assistant restart is recommended after deployment because this
-migration both adds and removes package entities and loads a new custom template.
-A partial reload cannot reliably prove that every removed legacy entity has been
-unloaded.
+Install the matching YAML and Jinja files together. For an upgrade from 3.0,
+reload custom templates first and then template entities, or restart Home
+Assistant. When upgrading from 2.2, restart to unload the removed entities.
 
-After restart, verify:
+After reloading or restarting, check the following.
 
-1. `binary_sensor.low_batteries` is available and its entity-list attributes
-   match the expected batteries.
+1. `binary_sensor.low_batteries` is available and the keys in `battery_sources`
+   match the combined low and unavailable entity lists.
 2. Adjusting the maximum threshold updates the binary sensor.
 3. Toggling unavailable handling updates the result.
 4. Both notification routes work, and changing routes clears the old warning.
@@ -191,6 +213,8 @@ No ESPHome recompile or reflash is required.
 
 ## Change History
 
+- 3.1.0 (2026-12-26)
+  - Added device details to alerts and a source lookup for each listed battery.
 - 3.0.0 (2026-08-23)
   - Replaced the dynamic group and minute polling with direct device-class
     selection.
