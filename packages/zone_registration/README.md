@@ -1,24 +1,44 @@
 # Zone Registration Package
 
-Active
+Track days and time spent in a zone, record arrivals or departures automatically
+and add missed days by hand. Visit records are private CSV files under
+`/config/data/csv/`. Use authenticated SSH, SFTP or a private file share
+to retrieve them.
 
-Path references in this document:
+## Installation
 
-| Context | Package path |
+You need a person and a zone in Home Assistant. The environment running
+Home Assistant must provide Bash, GNU `date`, `realpath`, `mktemp`, `awk`
+and Python 3.9+. [Enable packages](../../README.md#install-a-package) if needed.
+If your records are under `/config/www/csv/`, read the
+[migration notes](#statistics-contract-and-activation) before updating.
+
+**Download all three files.** Home Assistant calls the Bash writer and the
+Python statistics reader at the exact paths shown below.
+
+On GitHub, open each file and choose **Download raw file**. Create any missing folders.
+
+| Download | Save as |
 | --- | --- |
-| Home Assistant runtime | `/config/packages/zone_registration.yaml` |
-| Helper script | `/config/packages/zone_registration.sh` (invoked through Bash in place) |
-| Statistics helper | `/config/utils/zone-registration-statistics.py` (read-only) |
-| Private CSV records | `/config/data/csv/` |
+| [zone_registration.yaml](zone_registration.yaml) | `/config/packages/zone_registration.yaml` |
+| [zone_registration.sh](zone_registration.sh) | `/config/packages/zone_registration.sh` |
+| [zone-registration-statistics.py](../../utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` |
 
-## What This Package Does
+1. Check the configuration and restart Home Assistant. On first setup the
+   startup automation creates `/config/data/csv/`. Make sure Home Assistant
+   can write there.
+2. [Save a person, zone and label](#core-flow). Check that
+   `binary_sensor.zone_registration_config_valid` is on and that
+   `sensor.zone_registration_filename` matches the label.
+3. After the first visit and statistics refresh, check the `monthly` and
+   `yearly` attributes of `sensor.zone_registration_statistics`.
 
-`zone_registration.yaml` tracks days and time spent in selected zones and writes entries to CSV files under `/config/data/csv/`. This directory is outside Home Assistant's public web storage. Retrieve CSV exports through authenticated SSH/SFTP or your private file share; no public download link is provided.
+## Optional dashboard
 
-The package supports both:
-
-- manual updates from Lovelace helper controls
-- automatic updates from zone state change events based on saved person+zone config
+The [YAML header](zone_registration.yaml) includes configuration, editor and
+statistics cards. Copy each example separately into a **Manual** dashboard
+card and remove the first `#` on each line. The controls use built-in cards.
+Only the charts require [ApexCharts Card](https://github.com/RomRider/apexcharts-card).
 
 ## Main Entities
 
@@ -62,14 +82,18 @@ Automations:
 
 ## Core Flow
 
-1. Ensure package and registration script are present under `/config/packages/`, and the statistics helper is present under `/config/utils/`.
-2. Ensure `/config/data/csv` exists (`mkdir -p /config/data/csv` on the HA host). The initial-setup automation also creates it. Keep the Bash script at `/config/packages/zone_registration.sh`; it is not moved at startup.
-3. Select `input_select.zones`, `input_select.person_entities`, and a label in `input_text.zone_registration_config_label`.
-4. Run `script.zone_registration_save_config`.
-5. Use:
-   - `script.zone_registration_update_csv_from_lovelace` for one day
-   - `script.zone_registration_update_csv_range_from_lovelace_gui` for a date range
-   - `script.zone_registration_update_csv` for direct service-driven updates (supports explicit `filename`)
+1. Select the zone in `input_select.zones` and the person in
+   `input_select.person_entities`. Enter a short label such as `Work` in
+   `input_text.zone_registration_config_label`.
+2. Run `script.zone_registration_save_config`. Select your saved configuration
+   in `input_select.zone_registration_config`.
+3. For automatic logging, turn on `input_boolean.zone_registration_enter`
+   for arrivals, `input_boolean.zone_registration_leave` for departures, or both.
+
+For manual updates, use `script.zone_registration_update_csv_from_lovelace`
+for one day or `script.zone_registration_update_csv_range_from_lovelace_gui`
+for a date range. Automations can call `script.zone_registration_update_csv`
+with an explicit `filename`.
 
 ## Statistics Contract And Activation
 
@@ -92,12 +116,10 @@ To inspect a CSV file, run
 `python utils/zone-registration-statistics.py --file <file.csv>`.
 The helper also supports `--help` and `--version`.
 
-Install the YAML and statistics helper together at the paths listed above.
-Validate the deployed config, then reload Command line
-configuration or restart Home Assistant. Verify the selected filename, sensor
-state, both attributes, and repair status after an update. Runtime behavior and
-repair clearance cannot verify statically. Rollback restores the prior YAML
-command; registration CSV files and saved helper state need no migration or reset.
+When updating, keep all three files together. After a configuration check
+and restart, verify the selected filename, sensor state and both attributes.
+If you roll back the statistics reader, restore its matching YAML command.
+Keep your existing private CSV files and saved helper state.
 
 Existing installations with CSV files under `www` need a coordinated
 private-storage migration. Preserve existing data, stop writers during the

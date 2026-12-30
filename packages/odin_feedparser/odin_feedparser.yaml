@@ -11,7 +11,7 @@
 #
 # All three skip summaries containing a word starting with Indsatsleder or
 # the whole word ISL (case-insensitive). Feedparser entries stay unchanged.
-# User guide: odin_feedparser.README.md, beside this package.
+# User guide: packages/odin_feedparser/README.md
 #
 # The summary sensors are intended for:
 #
@@ -52,10 +52,10 @@
 # Requirements
 # ------------
 # - Feedparser custom integration installed and working (https://github.com/custom-components/feedparser).
-# - The custom template macro file:
-#
+# - Both files are required, even without the dashboard card:
+#     /config/packages/odin_feedparser.yaml
 #     /config/custom_templates/odin.jinja
-#
+# - Reload custom templates, check the configuration and restart Home Assistant.
 #
 # Reload after changes
 # --------------------

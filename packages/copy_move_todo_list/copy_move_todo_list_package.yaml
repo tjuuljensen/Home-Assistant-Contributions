@@ -1,5 +1,6 @@
 # Copy or move contents of a Home Assistant to-do list from one to another 
-# copy_move_todo_list_package.yaml
+# Install /config/packages/copy_move_todo_list_package.yaml on its own.
+# Setup and example calls: packages/copy_move_todo_list/README.md
 #
 ## Author: Torsten Juul-Jensen
 #

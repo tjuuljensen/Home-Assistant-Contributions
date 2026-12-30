@@ -4,31 +4,30 @@ These are tools I built for [Home Assistant](https://www.home-assistant.io/)
 to help with everyday tasks, from keeping a wall tablet charged to tracking
 days at the office. Pick a task below and install just the files you need.
 
-**Looking for a specific file?** Browse the [component index](#component-index)
-by type, with links to the source files, companion scripts and guides.
+**Installing a package?** [Enable packages once](#install-a-package), then
+follow the link for your task. The file count covers everything you need to
+download from this repository for the package. Dashboard examples are separate.
+
+**Looking for a specific file?** Browse the [component index](#component-index).
 
 ## What would you like to do?
 
-| I want to… | What I’ll need |
-| --- | --- |
-| [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
-| [Use a Flic button](#use-a-flic-button) or [test its timing](packages/flic_timing/README.md) | A Flic button and a Flic Hub running the Flic Hub Studio bridge |
-| [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
-| [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
-| [Adjust Hue motion sensitivity and edit start times](#adjust-hue-motion-sensitivity) | The Philips Hue integration and either a bridge-connected motion sensor or a MotionAware area on a Hue Bridge Pro |
-| [Track days spent at a location](#track-days-spent-at-a-location) | A person and a zone, such as Work |
-| [Check the pollen forecast in Denmark](#check-the-pollen-forecast-in-denmark) | Your region and the pollen types you care about |
-| [Follow local fire service reports in Denmark](#follow-local-fire-service-reports-in-denmark) | ODIN feeds and the Feedparser integration |
-| [Check configuration files or unpack a backup](#maintain-your-home-assistant-setup) | Python on your computer |
+| Task | What to install | What you need first |
+| --- | --- | --- |
+| [Control when a device charges](#control-when-a-device-charges) | One of two blueprints | A battery percentage and a smart plug or switch |
+| [Use a Flic button](#use-a-flic-button) | Blueprint, plus 1 file for custom timing | A button and the Flic Hub Studio bridge |
+| [Test Flic timing](packages/flic_timing/README.md#install-the-tester) | 1 package file and a dashboard card | A button and the Flic Hub Studio bridge |
+| [See which batteries need replacing](#see-which-batteries-need-replacing) | **2 files** · YAML and Jinja | Battery sensors |
+| [Copy or move to-do items](#copy-or-move-to-do-items) | Blueprint or 1 package file | Two Home Assistant to-do lists |
+| [Adjust Hue motion sensitivity and edit start times](#adjust-hue-motion-sensitivity) | **2 files** · YAML and Python | Philips Hue integration and a supported sensor or MotionAware area |
+| [Track days spent at a location](#track-days-spent-at-a-location) | **3 files** · YAML, Bash and Python | A person and a zone |
+| [Check the pollen forecast in Denmark](#check-the-pollen-forecast-in-denmark) | 1 package file | Your region and pollen types |
+| [Follow local fire service reports in Denmark (ODIN)](#follow-local-fire-service-reports-in-denmark) | **2 files** · YAML and Jinja | ODIN feeds in Feedparser |
+| [Check configuration files or unpack a backup](#maintain-your-home-assistant-setup) | A standalone tool | Python on your computer |
 
-**New to Home Assistant?** There are two ways to get started with these automations.
-
-- **Import a blueprint** with one of the buttons below. Create an automation
-  for charging or Flic buttons, or a script for to-do lists. Select the
-  blueprint, fill in the form and save.
-- **[Install a package](#install-a-package)** to add a feature such as pollen
-  forecasts. You’ll copy a configuration file and any supporting files into
-  your Home Assistant folder.
+**Importing a blueprint?** Use the import button under your task, then create
+an automation for charging or Flic buttons, or a script for to-do lists.
+Select the blueprint, fill in the form and save.
 
 <details>
 <summary>Import a blueprint without the button</summary>
@@ -38,6 +37,32 @@ go to **Settings → Automations & scenes → Blueprints → Import blueprint**
 and paste the URL.
 
 </details>
+
+## Install a package
+
+Here, `/config/` means the folder containing Home Assistant’s `configuration.yaml`.
+
+1. Open `configuration.yaml` in your Home Assistant configuration folder.
+   If you already load packages, keep your current setup. Otherwise, create
+   a `packages` folder next to `configuration.yaml` and add the following
+   setting. If you already have a `homeassistant:` section, add only the
+   indented line to it.
+
+   ```yaml
+   homeassistant:
+     packages: !include_dir_named packages
+   ```
+
+2. [Choose a task](#what-would-you-like-to-do). Open **each required file**
+   on GitHub and choose **Download raw file**. Save it at the path shown
+   for that task. Create missing folders and keep the filenames unchanged.
+   For example, ODIN needs a file in `packages/` and another in
+   `custom_templates/`. Copying the ODIN package folder alone misses the template.
+3. Update any example settings in the YAML. If you added a `.jinja` file,
+   reload custom templates under **Developer Tools → YAML**. Check the Home Assistant
+   configuration and restart once the check passes.
+4. Follow the checks for your task. If you use a dashboard example, paste
+   the card YAML into a dashboard. Keep it out of `/config/packages/`.
 
 ## Control when a device charges
 
@@ -85,9 +110,11 @@ Leave gestures you don't use empty.
    changes with each press and that its `_connectivity` sensor is on.
 2. Choose how to recognize gestures.
    - **Custom timing** (default) supports one to five taps and a hold.
-     [Install the package](#install-a-package) using
-     [flic_timing.yaml](packages/flic_timing/flic_timing.yaml) before using
-     this mode. Start with a 500 ms gap from release to the next press
+     [Install the package](#install-a-package) before using this mode.
+     Save [flic_timing.yaml](packages/flic_timing/flic_timing.yaml) as
+     `/config/packages/flic_timing.yaml` and check that
+     `script.flic_timing_measure` exists after restarting.
+     Start with a 500 ms gap from release to the next press
      and an 800 ms hold. Actions run after one quiet gap.
    - **Native Flic** uses the hub's single tap, double tap and hold events
      immediately. It needs REST 1.3.0 or MQTT 2.0.0-mqtt.2 or newer and
@@ -103,7 +130,9 @@ Leave gestures you don't use empty.
 **Did a double tap arrive as two single taps?** The
 [Flic timing tester](packages/flic_timing/README.md) shows the gap between
 presses and compares the hub and Home Assistant readings. Start with
-**Feedback only**. You can try the tester without importing the blueprint.
+**Feedback only**. To use the tester, install the timing package and paste
+[flic-timing-card.yaml](packages/flic_timing/flic-timing-card.yaml) into a
+**Manual** dashboard card. The tester works without the blueprint.
 
 **Switching bridges?** Stop the old bridge first. Keep the same button and
 connectivity entity IDs. Native Flic checks the button's `bridge_transport`
@@ -117,10 +146,18 @@ and a time of day to get one message listing the devices that need attention.
 You can include sensors that have stopped reporting, skip individual devices,
 or keep a notice in Home Assistant until the problem clears.
 
-[Set up Battery Alert](packages/battery_alert/battery_alert.README.md)
-with the [package](packages/battery_alert/battery_alert.yaml) and its
-[notification template](custom_templates/battery_alert.jinja). The guide also
-includes a [dashboard example](packages/battery_alert/battery_alert.README.md#recommended-dashboard-card).
+**Battery Alert requires both files.** [Enable packages](#install-a-package)
+and download the matching YAML and template together.
+
+| Download | Save as |
+| --- | --- |
+| [battery_alert.yaml](packages/battery_alert/battery_alert.yaml) | `/config/packages/battery_alert.yaml` |
+| [battery_alert.jinja](custom_templates/battery_alert.jinja) | `/config/custom_templates/battery_alert.jinja` |
+
+After restarting, check `binary_sensor.low_batteries`. Choose **Persistent**
+for a Home Assistant notification or set your own `notify.*` action for
+**Notify**. See the [notification settings](packages/battery_alert/README.md#helpers)
+and [optional dashboard card](packages/battery_alert/README.md#recommended-dashboard-card).
 
 ## Copy or move to-do items
 
@@ -134,10 +171,11 @@ and choose the two lists and the items to include.
 [![Import the to-do list script into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/raw/refs/heads/main/blueprints/copy_move_todo_list/copy_move_todo_list.yaml)
 [View the to-do blueprint](blueprints/copy_move_todo_list/copy_move_todo_list.yaml)
 
-**Want to choose the lists each time?** [Install the package](#install-a-package)
-using the [to-do script file](packages/copy_move_todo_list/copy_move_todo_list_package.yaml).
-The [examples](packages/copy_move_todo_list/copy_move_todo_list_package.README.md#example-calls)
-show how to pass different lists and filters from an automation.
+**Want to choose the lists each time?** Use the [package](#install-a-package)
+on its own. Save [copy_move_todo_list_package.yaml](packages/copy_move_todo_list/copy_move_todo_list_package.yaml)
+as `/config/packages/copy_move_todo_list_package.yaml`. After restarting,
+try [an example call](packages/copy_move_todo_list/README.md#example-calls)
+to `script.todo_list_copy`.
 
 Start with **Copy** to keep the original items. **Move** removes each item
 from the source after copying it. Repeating a copy can create duplicates.
@@ -146,16 +184,35 @@ from the source after copying it. Repeating a copy can create duplicates.
 
 ## Adjust Hue motion sensitivity
 
-**Version 2.7.0** lets you [change a schedule start time](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#edit-a-schedule-start-time)
+Adjust a physical Hue motion sensor or a MotionAware area and edit existing
+schedule start times. [Upgrading an existing installation?](packages/hue_motion_sensor_sensitivity/README.md#upgrade-and-rollback)
+
+**Hue requires both files.** Check [compatibility](packages/hue_motion_sensor_sensitivity/README.md#compatibility)
+and [enable packages](#install-a-package). The helper needs Python 3.9+
+inside Home Assistant and stores bridge credentials under `/config/data/`.
+
+| Download | Save as |
+| --- | --- |
+| [hue_motion_sensor_sensitivity.yaml](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
+| [hue-motion-sensor-hub-data.py](utils/hue-motion-sensor-hub-data.py) | `/config/utils/hue-motion-sensor-hub-data.py` |
+
+After restarting, add the [dashboard controls](packages/hue_motion_sensor_sensitivity/README.md#suggested-lovelace-layout),
+[register your bridges](packages/hue_motion_sensor_sensitivity/README.md#register-your-hue-bridges)
+and run the [read-only compatibility report](packages/hue_motion_sensor_sensitivity/README.md#read-only-compatibility-report).
+
+<details>
+<summary>Adjust sensitivity and edit a schedule</summary>
+
+You can [change a schedule start time](packages/hue_motion_sensor_sensitivity/README.md#edit-a-schedule-start-time)
 for a physical Hue motion sensor or a MotionAware area. Select an existing
 time slot, set its new start and confirm **Apply start time**. The previous
 slot ends at the new start. Scenes, timeouts and sensitivity stay the same.
 
-You can also [edit a start time from an automation](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#change-a-time-from-an-automation).
+You can also [edit a start time from an automation](packages/hue_motion_sensor_sensitivity/README.md#change-a-time-from-an-automation).
 Read the schedule first so the change uses its current revision. Use the
 Hue app to create schedules or add slots.
 
-For [MotionAware areas on Hue Bridge Pro](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#adjust-a-motionaware-area),
+For [MotionAware areas on Hue Bridge Pro](packages/hue_motion_sensor_sensitivity/README.md#adjust-a-motionaware-area),
 you can adjust convenience and security sensitivity separately.
 If your hallway lights come on too easily, lower the area's convenience
 sensitivity and leave security sensitivity unchanged. To change security
@@ -165,19 +222,7 @@ Physical sensors stay paired with the Hue Bridge. The dashboard offers the
 three or five levels each sensor supports. Existing physical sensor
 automations still work without a `motion_service` field.
 
-Check [hardware compatibility](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#compatibility)
-and follow the [installation guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#installation).
-Install the [YAML package](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml)
-and [Python helper](utils/hue-motion-sensor-hub-data.py) together. The helper
-requires Python 3.9+ and stores bridge credentials under `/config/data/`.
-
-**Upgrading from 2.6.0?** Keep your registrations on the same bridges.
-Update both files, check the configuration and restart Home Assistant.
-Append the final **Edit schedule** card from the
-[daily dashboard stack](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
-to your existing stack. The [upgrade guide](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#upgrade-and-rollback)
-covers older versions. The [read-only report](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#read-only-compatibility-report)
-shows physical sensor ranges and the status of both MotionAware services.
+</details>
 
 ## Track days spent at a location
 
@@ -185,18 +230,26 @@ How many days did you work at the office this month? Choose a person and
 a zone, then let Zone Registration log arrivals and departures. You can add
 missed days by hand and review monthly and yearly totals.
 
-[Set up Zone Registration](packages/zone_registration/zone_registration.README.md)
-with the [package](packages/zone_registration/zone_registration.yaml),
-[CSV writer](packages/zone_registration/zone_registration.sh) and
-[statistics reader](utils/zone-registration-statistics.py). You’ll need Bash,
-GNU utilities and Python 3.9+. Retrieve your records from `/config/data/csv/`
-over SSH, SFTP or a private file share.
+**Zone Registration requires all three files.** [Enable packages](#install-a-package)
+and make sure Home Assistant can run Bash, GNU utilities and Python 3.9+.
+
+| Download | Save as |
+| --- | --- |
+| [zone_registration.yaml](packages/zone_registration/zone_registration.yaml) | `/config/packages/zone_registration.yaml` |
+| [zone_registration.sh](packages/zone_registration/zone_registration.sh) | `/config/packages/zone_registration.sh` |
+| [zone-registration-statistics.py](utils/zone-registration-statistics.py) | `/config/utils/zone-registration-statistics.py` |
+
+The Bash script records visits. The Python script calculates totals. After
+restarting, [save a person, zone and label](packages/zone_registration/README.md#core-flow)
+and choose whether to log arrivals, departures or both. Check
+`sensor.zone_registration_statistics` after recording a visit.
+Retrieve your records from `/config/data/csv/` over SSH, SFTP or a private file share.
 
 > **Upgrading from public storage?** The package won’t move existing records.
 > Back up your files, pause writes and move them from `/config/www/csv/` to
 > `/config/data/csv/`. Update any custom readers and writers, verify the totals,
 > then remove the public copies and download links.
-> [Read the migration notes](packages/zone_registration/zone_registration.README.md#statistics-contract-and-activation).
+> [Read the migration notes](packages/zone_registration/README.md#statistics-contract-and-activation).
 
 ## Check the pollen forecast in Denmark
 
@@ -204,9 +257,16 @@ Choose **Øst** or **Vest** and enter the pollen types you want to see first,
 such as `birk` or `græs`. The dashboard shows recent measurements alongside
 the forecast and tells you when today’s readings haven’t arrived yet.
 
-[Explore Pollen Denmark](packages/pollen_denmark/pollen_denmark.README.md) ·
-[Install the package](#install-a-package) ·
-[Get the YAML and dashboard examples](packages/pollen_denmark/pollen_denmark.yaml)
+If you use the old `pollen_dk` integration, review the migration step in the
+[Pollen Denmark guide](packages/pollen_denmark/README.md#installation) first.
+
+**Pollen Denmark requires one file.** [Enable packages](#install-a-package)
+and save [pollen_denmark.yaml](packages/pollen_denmark/pollen_denmark.yaml)
+as `/config/packages/pollen_denmark.yaml`. After restarting, set
+[the region and allergy helpers](packages/pollen_denmark/README.md#main-helpers-and-entities).
+Check `sensor.pollen_feed_last_fetched` after a refresh.
+The [custom cards](packages/pollen_denmark/README.md#optional-dashboard)
+are only needed for the forecast display.
 
 <details>
 <summary>Preview the pollen dashboard</summary>
@@ -221,45 +281,32 @@ the forecast and tells you when today’s readings haven’t arrived yet.
 
 ## Follow local fire service reports in Denmark
 
-See how many incidents your local stations reported in the past **24 hours**.
-The example dashboard card shows **48 hours** of reports. If you’re waiting
-for a new report, you can temporarily check the feed more often.
+ODIN Feedparser counts incidents at your local stations over the past **24 hours**.
+You can temporarily check a feed more often while you wait for a new report.
 
-[Configure ODIN Feedparser](packages/odin_feedparser/odin_feedparser.README.md)
-with the [package and example card](packages/odin_feedparser/odin_feedparser.yaml)
-and [incident template](custom_templates/odin.jinja). Aarhus and Odense are
-examples. Use [your own feed IDs and stations](packages/odin_feedparser/odin_feedparser.reference.md#main-dependencies)
-in both the package and the card.
+**Before you start**, [enable packages](#install-a-package), install the
+[Feedparser custom integration](https://github.com/custom-components/feedparser)
+and [configure your ODIN feeds](packages/odin_feedparser/README.md#source-feeds).
+In **Developer Tools → States**, find each feed’s entity ID and check its
+`entries` attribute.
 
-## Install a package
+**Download both files.** The package imports `odin.jinja` to count incidents,
+even if you never add the dashboard card.
 
-1. Open `configuration.yaml` in your Home Assistant configuration folder.
-   If you already load packages, keep your current setup. Otherwise, create
-   a `packages` folder next to `configuration.yaml` and add the following
-   setting. If you already have a `homeassistant:` section, add only the
-   indented line to it.
+| Download | Save as |
+| --- | --- |
+| [odin_feedparser.yaml](packages/odin_feedparser/odin_feedparser.yaml) | `/config/packages/odin_feedparser.yaml` |
+| [odin.jinja](custom_templates/odin.jinja) | `/config/custom_templates/odin.jinja` |
 
-   ```yaml
-   homeassistant:
-     packages: !include_dir_named packages
-   ```
+1. In the YAML, [match the source entity IDs and station filters to your feeds](packages/odin_feedparser/odin_feedparser.reference.md#main-dependencies).
+   Aarhus and Odense are examples.
+2. Reload custom templates, check the configuration and restart Home Assistant.
+3. After a feed update, [compare the summary sensors with the feed entries](packages/odin_feedparser/README.md#validation)
+   for the same station and 24-hour period.
 
-2. Open the file links for your task and choose **Download raw file** on
-   GitHub. Keep the filenames and place the files as shown below. Create
-   any missing folders. Here, `/config/` means your configuration folder.
-
-   | File | Where it goes |
-   | --- | --- |
-   | The package’s `.yaml` file | `/config/packages/` |
-   | Battery Alert or ODIN `.jinja` template | `/config/custom_templates/` |
-   | Hue or Zone Registration `.py` helper | `/config/utils/` |
-   | Zone Registration `.sh` writer | `/config/packages/` |
-
-3. Follow the feature’s guide to set up any required integrations and replace
-   example device or feed names with your own. Reload custom templates if you
-   added or changed a `.jinja` file.
-4. Run Home Assistant’s configuration check. Once it passes, restart Home
-   Assistant and try the feature. You can add dashboard cards separately.
+**Optional dashboard.** The [Markdown card](packages/odin_feedparser/README.md#optional-dashboard) shows **48 hours**
+of reports. Set its `odin_entity` and `station` separately.
+[Full setup and upgrade guide](packages/odin_feedparser/README.md).
 
 ## Maintain your Home Assistant setup
 
@@ -360,19 +407,18 @@ the next integration update can replace your edits.
 
 ### Packages
 
-Each row lists the files from this repository needed for one package.
-See the linked guides for external requirements and [package setup](#install-a-package)
-for file locations.
+For installation, [enable packages](#install-a-package) and follow the file paths
+under [your task](#what-would-you-like-to-do). Use this index to browse the source files.
 
 | Package and guide | YAML in [`packages/`](packages/) | Required companion files |
 | --- | --- | --- |
-| [Battery Alert](packages/battery_alert/battery_alert.README.md) | [`battery_alert.yaml`](packages/battery_alert/battery_alert.yaml) | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) |
-| [Copy/Move To-Do List](packages/copy_move_todo_list/copy_move_todo_list_package.README.md) | [`copy_move_todo_list_package.yaml`](packages/copy_move_todo_list/copy_move_todo_list_package.yaml) | None |
+| [Battery Alert](packages/battery_alert/README.md) | [`battery_alert.yaml`](packages/battery_alert/battery_alert.yaml) | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) |
+| [Copy/Move To-Do List](packages/copy_move_todo_list/README.md) | [`copy_move_todo_list_package.yaml`](packages/copy_move_todo_list/copy_move_todo_list_package.yaml) | None |
 | [Flic timing](packages/flic_timing/README.md) | [`flic_timing.yaml`](packages/flic_timing/flic_timing.yaml) | None |
-| [Hue Motion Sensor Sensitivity](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) | [`hue_motion_sensor_sensitivity.yaml`](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) |
-| [ODIN Feedparser](packages/odin_feedparser/odin_feedparser.README.md) · [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | [`odin_feedparser.yaml`](packages/odin_feedparser/odin_feedparser.yaml) | [`odin.jinja`](custom_templates/odin.jinja) |
-| [Pollen Denmark](packages/pollen_denmark/pollen_denmark.README.md) | [`pollen_denmark.yaml`](packages/pollen_denmark/pollen_denmark.yaml) | None |
-| [Zone Registration](packages/zone_registration/zone_registration.README.md) | [`zone_registration.yaml`](packages/zone_registration/zone_registration.yaml) | [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) and [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) |
+| [Hue Motion Sensor Sensitivity](packages/hue_motion_sensor_sensitivity/README.md) | [`hue_motion_sensor_sensitivity.yaml`](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) |
+| [ODIN Feedparser](packages/odin_feedparser/README.md) · [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | [`odin_feedparser.yaml`](packages/odin_feedparser/odin_feedparser.yaml) | [`odin.jinja`](custom_templates/odin.jinja) |
+| [Pollen Denmark](packages/pollen_denmark/README.md) | [`pollen_denmark.yaml`](packages/pollen_denmark/pollen_denmark.yaml) | None |
+| [Zone Registration](packages/zone_registration/README.md) | [`zone_registration.yaml`](packages/zone_registration/zone_registration.yaml) | [`zone_registration.sh`](packages/zone_registration/zone_registration.sh) and [`zone-registration-statistics.py`](utils/zone-registration-statistics.py) |
 
 ### Templates and scripts
 
@@ -401,12 +447,13 @@ See [requirements and command examples](#maintain-your-home-assistant-setup).
 ### Dashboard examples
 
 - [Flic timing card](packages/flic_timing/flic-timing-card.yaml) with [setup steps and example results](packages/flic_timing/README.md).
-- [Battery Alert card](packages/battery_alert/battery_alert.README.md#recommended-dashboard-card)
-  and [Hue controls](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
+- [Battery Alert card](packages/battery_alert/README.md#recommended-dashboard-card)
+  and [Hue controls](packages/hue_motion_sensor_sensitivity/README.md#suggested-lovelace-layout)
   are in the package guides.
-- [ODIN Markdown card](packages/odin_feedparser/odin_feedparser.yaml) and
-  [Pollen Denmark cards](packages/pollen_denmark/pollen_denmark.yaml) are in
+- [ODIN Markdown card](packages/odin_feedparser/README.md#optional-dashboard) and
+  [Pollen Denmark cards](packages/pollen_denmark/README.md#optional-dashboard) are in
   the comments at the top of each YAML file.
+- [Zone Registration cards](packages/zone_registration/README.md#optional-dashboard) include visit controls and charts.
 - Pollen Denmark screenshots show the [settings](packages/pollen_denmark/images/pollen_config.png),
   [button](packages/pollen_denmark/images/button_card_example.png) and forecast
   [before](packages/pollen_denmark/images/pollen_forecast_card_no_update_today.png)

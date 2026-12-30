@@ -1,23 +1,40 @@
 # Battery Alert Package
 
-Active - version 3.1.0
+Battery Alert 3.1.0 finds battery sensors, reports low or unavailable batteries
+and sends a daily warning through your chosen notification route.
 
-Runtime package path: `/config/packages/battery_alert.yaml`
+## Installation
 
-Required companion template: `/config/custom_templates/battery_alert.jinja`
+You need sensors with `device_class: battery`. [Enable packages](../../README.md#install-a-package) if needed.
+If you’re upgrading from 2.2, read the [migration steps](#migration-from-22) first.
 
-## Purpose
+**Download both files.** The package imports the template to select batteries
+and format notifications.
 
-The package discovers battery sensors directly from Home Assistant's entity
-model, derives one problem-state binary sensor, and sends a daily warning using
-the notification route selected at runtime.
+On GitHub, open each file and choose **Download raw file**. Create any missing folders.
 
-The package intentionally does not use Home Assistant's `alert` integration.
-Its daily summary combines multiple entities and supports runtime routing,
-whereas `alert` is better suited to repeated acknowledgement-based warnings for
-a fixed entity.
+| Download | Save as |
+| --- | --- |
+| [battery_alert.yaml](battery_alert.yaml) | `/config/packages/battery_alert.yaml` |
+| [battery_alert.jinja](../../custom_templates/battery_alert.jinja) | `/config/custom_templates/battery_alert.jinja` |
+
+1. Reload custom templates in **Developer Tools → YAML**, check the Home
+   Assistant configuration and restart Home Assistant.
+2. In `input_select.notifier_format`, choose **Persistent** for notifications
+   in Home Assistant. For **Notify**, set `input_text.notifier_name` to a
+   working `notify.*` action on your system.
+3. Set the [threshold and daily check time](#helpers). In **Developer Tools → States**,
+   check that `binary_sensor.low_batteries` is available and inspect its
+   `battery_sources` attribute. See [verification](#deployment-and-verification)
+   for more checks.
+
+The [optional dashboard](#recommended-dashboard-card) includes built-in
+controls and a dynamic list that requires Auto-Entities.
 
 ## Architecture
+
+The package uses a template binary sensor and an automation for daily
+notifications and route changes. It works without the `alert` integration.
 
 - `custom_templates/battery_alert.jinja` owns battery selection, classification,
   sorting, and message formatting.

@@ -187,24 +187,19 @@
 #    of the code available to the community when the issue is fixed.
 #
 ################################################
-## Preconditions
-################################################
-# 
-# - a working package configuration - https://www.home-assistant.io/docs/configuration/packages/
-# - lovelace-hui-element (to enable markdown card modificaion) - https://github.com/thomasloven/lovelace-hui-element
-# - lovelace-card-mod (to modify text colors in the markdown card) - https://github.com/thomasloven/lovelace-card-mod
-# - apexcharts-card (for graphs) - https://github.com/RomRider/apexcharts-card
-# - lovelace-auto-entities (to keep apexcharts clean of out-of season sensors) - https://github.com/thomasloven/lovelace-auto-entities
-#
-################################################ 
 ## Installation
 ################################################
-# 1. Remove the pollen_dk integration if you have it installed.
-# 2. Place the package files (.yaml) on your home assistant device in the /config/packages/ directory (or add it in another way).
-# 3. Restart your Home Assistant instance to load the package file.
-# 4. Add Entity cards to your Lovelace interface to access package options.
+# See packages/pollen_denmark/README.md for setup and dashboard examples.
+# 1. If migrating from pollen_dk, note the changed entity IDs and attributes
+#    before removing the old integration.
+# 2. Enable packages and save /config/packages/pollen_denmark.yaml.
+# 3. Check the configuration and restart Home Assistant.
+# 4. Set input_select.pollen_region and input_text.pollen_allergies.
 #
-################################################ 
+# The configuration card uses built-in controls. Only the optional forecast
+# display needs hui-element, card-mod, apexcharts-card and auto-entities.
+#
+################################################
 ## Lovelace config
 ################################################ 
 #

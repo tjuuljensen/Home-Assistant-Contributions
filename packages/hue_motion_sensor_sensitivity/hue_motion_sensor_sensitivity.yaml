@@ -10,7 +10,7 @@
 # verified address changes from the same Philips Hue integration entry.
 # Requires the Hue integration and /config/utils/hue-motion-sensor-hub-data.py.
 # No other package, custom template or custom card is required.
-# Setup, upgrade and rollback: hue_motion_sensor_sensitivity.README.md
+# Setup, upgrade and rollback: packages/hue_motion_sensor_sensitivity/README.md
 # Author: Torsten Juul-Jensen
 #
 # Changelog

@@ -5,6 +5,8 @@
 # package or custom templates. Custom timing in the Flic button gestures
 # blueprint calls script.flic_timing_measure. Both recognition modes honor
 # the pause switch for the selected button. Other listeners need a pause check.
+# Install /config/packages/flic_timing.yaml. Paste flic-timing-card.yaml into
+# a Manual dashboard card only if using the tester. See packages/flic_timing/README.md.
 # https://github.com/tjuuljensen/Home-Assistant-Contributions#use-a-flic-button
 
 input_boolean:

@@ -18,8 +18,31 @@ custom dashboard card. Changes apply on the bridge for everyone using the
 sensor or area. Sensitivity changes leave schedules alone. Editing a start
 time preserves scenes, daylight thresholds, detection settings and timeouts.
 
-**Upgrading from 1.x?** Read [Upgrade and rollback](#upgrade-and-rollback)
-before restarting. Existing 2.x registrations carry over.
+## Installation
+
+Check [compatibility](#compatibility) first. You need the Philips Hue
+integration, a supported motion sensor or MotionAware area, and Python 3.9+
+inside Home Assistant Core. [Enable packages](../../README.md#install-a-package) if needed.
+
+**Already installed?** Read [Upgrade and rollback](#upgrade-and-rollback)
+before replacing any files. Existing 2.x registrations carry over.
+
+**Download both files from the same version.** The package calls the Python
+helper to communicate with your bridges.
+
+On GitHub, open each file and choose **Download raw file**. Create any missing folders.
+
+| Download | Save as |
+| --- | --- |
+| [hue_motion_sensor_sensitivity.yaml](hue_motion_sensor_sensitivity.yaml) | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
+| [hue-motion-sensor-hub-data.py](../../utils/hue-motion-sensor-hub-data.py) | `/config/utils/hue-motion-sensor-hub-data.py` |
+
+1. Check the Home Assistant configuration and restart Core.
+2. Add the [setup card](#suggested-lovelace-layout) and
+   [register each new bridge](#register-your-hue-bridges).
+3. Confirm the bridge appears under **Registered bridges**. Run the
+   [read-only compatibility report](#read-only-compatibility-report)
+   before making changes.
 
 Select a physical sensor, choose a level and press **Apply sensitivity**.
 The screenshots show the earlier physical sensor and setup cards. Use the
@@ -27,8 +50,6 @@ The screenshots show the earlier physical sensor and setup cards. Use the
 and area selector, separate MotionAware controls, schedule editor and bridge removal.
 
 ![Hue motion sensitivity card showing the bedroom sensor set to High, with controls to apply a change or refresh the settings](images/hue_motion_sensitivity.png)
-
-[Install the package](#installation) or [copy the dashboard cards](#suggested-lovelace-layout).
 
 ## Compatibility
 
@@ -92,23 +113,6 @@ entity ID below. The result should be true. The check does not contact the bridg
    | select('match', '^[0-9a-fA-F]{16}$') | list | count >= 1
    and links | selectattr('0', 'eq', 'zigbee') | list | count == 1 }}
 ```
-
-## Installation
-
-1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
-   in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
-   under the existing `homeassistant:` key if you use that directory layout.
-2. Install the version 3.1.0 YAML package and Python helper together.
-
-   | File | Destination |
-   | --- | --- |
-   | `hue_motion_sensor_sensitivity.yaml` | `/config/packages/hue_motion_sensor_sensitivity.yaml` |
-   | `hue-motion-sensor-hub-data.py` | `/config/utils/hue-motion-sensor-hub-data.py` |
-
-3. Run Home Assistant's configuration check and restart Core.
-4. Add the [dashboard cards](#suggested-lovelace-layout).
-5. Follow the registration steps below. Select a sensor only when you are
-   ready to check or change its sensitivity.
 
 <a id="register-one-or-two-hubs"></a>
 

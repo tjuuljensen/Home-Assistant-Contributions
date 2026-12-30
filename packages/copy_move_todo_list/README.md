@@ -1,12 +1,27 @@
 # Copy/Move To-do List Package
 
-Active
+Copy or move items between two Home Assistant to-do lists. Use this package
+to choose the lists each time you run the script. For a fixed pair of lists,
+you can [import the blueprint](../../README.md#copy-or-move-to-do-items) instead.
 
-Path references in this document:
+## Installation
 
-| Context | Package path |
+You need two different `todo.*` entities. [Enable packages](../../README.md#install-a-package) if needed.
+**Download one file.** The package works independently of the blueprint.
+
+On GitHub, open the file and choose **Download raw file**.
+
+| Download | Save as |
 | --- | --- |
-| Home Assistant runtime | `/config/packages/copy_move_todo_list_package.yaml` |
+| [copy_move_todo_list_package.yaml](copy_move_todo_list_package.yaml) | `/config/packages/copy_move_todo_list_package.yaml` |
+
+1. Check the configuration and restart Home Assistant.
+2. In **Developer Tools → Actions**, find `script.todo_list_copy`.
+3. Try the [first example](#example-calls) with your own list IDs and a
+   single test item. Confirm the item appears in both lists. Leave `move`
+   off until you want to remove the source item.
+
+You can also [add the script to a dashboard](#suggested-dashboard-exposure).
 
 ## What This Package Does
 

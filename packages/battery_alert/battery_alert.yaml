@@ -8,14 +8,14 @@
 #  - Send a daily warning through a runtime-selected Notify or Persistent path.
 #
 # Requires:
-#  - `custom_templates/battery_alert.jinja`
+#  - /config/packages/battery_alert.yaml and /config/custom_templates/battery_alert.jinja
 #  - A valid notify action in `input_text.notifier_name` for Notify mode
 #
 # Per-entity opt-out attribute:
 #  - `battery_alert_disabled: true`
 #
 # Documentation and dashboard examples:
-#  - `packages/battery_alert.README.md`
+#  - packages/battery_alert/README.md
 ###############################################################################
 
 ###############################################################################

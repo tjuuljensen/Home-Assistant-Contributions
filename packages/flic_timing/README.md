@@ -5,24 +5,35 @@ or try a hold without changing your everyday automation. The tester reads
 presses and releases from one physical Flic button. You can use it with
 either [Flic Hub Studio bridge](https://github.com/tjuuljensen/flic-hub-home-assistant).
 
-[Download the package](https://raw.githubusercontent.com/tjuuljensen/Home-Assistant-Contributions/main/packages/flic_timing/flic_timing.yaml) ·
-[Open the card YAML](https://raw.githubusercontent.com/tjuuljensen/Home-Assistant-Contributions/main/packages/flic_timing/flic-timing-card.yaml) ·
-[Apply your timings](#apply-your-timings)
+The [Flic button blueprint](#apply-your-timings) needs this package for
+**Custom timing**. **Native Flic** works without it. To measure taps without
+the blueprint, install the package and [add the tester card](#install-the-tester).
+
+## Installation
+
+Pair your button with the hub and run **one** bridge for it.
+In **Developer Tools → States**, check that `binary_sensor.flic_<address>`
+turns on while pressed and off on release. The matching
+`binary_sensor.flic_<address>_connectivity` must be on.
+
+[Enable packages](../../README.md#install-a-package) if needed. **Download one package file.**
+You can also [open the raw package directly](https://raw.githubusercontent.com/tjuuljensen/Home-Assistant-Contributions/main/packages/flic_timing/flic_timing.yaml).
+
+On GitHub, open the file and choose **Download raw file**.
+
+| Download | Save as |
+| --- | --- |
+| [flic_timing.yaml](flic_timing.yaml) | `/config/packages/flic_timing.yaml` |
+
+Check the configuration and restart Home Assistant. Confirm that
+`script.flic_timing_measure` exists in **Developer Tools → Actions**.
 
 ## Install the tester
 
-1. Pair your button with the hub and run **one** bridge for it.
-   In **Developer Tools > States**, find `binary_sensor.flic_<address>`.
-   It should turn on while pressed and off on release. The matching
-   `binary_sensor.flic_<address>_connectivity` must be on.
-2. Save the **package** as `/config/packages/flic_timing.yaml`. If you
-   already load packages, keep your current configuration. Otherwise
-   follow the [package setup instructions](https://github.com/tjuuljensen/Home-Assistant-Contributions#install-a-package).
-3. Check your Home Assistant configuration. After it passes, restart
-   Home Assistant and confirm that `script.flic_timing_measure` exists.
-4. Edit a dashboard, add a **Manual** card and paste the complete **card YAML**.
-   Save the card. It uses built-in cards. The tester works independently
-   of the automation blueprint.
+After [installing the package](#installation), copy the complete
+[card YAML](flic-timing-card.yaml) ([raw file](https://raw.githubusercontent.com/tjuuljensen/Home-Assistant-Contributions/main/packages/flic_timing/flic-timing-card.yaml)) into a **Manual** dashboard card and save.
+Keep this file out of `/config/packages/`. It uses built-in cards.
+Select a button and [try a double tap](#try-a-double-tap) in **Feedback only** mode.
 
 The button list refreshes every 15 seconds. If it stays empty, check that
 the bridge has republished its sensors and that their IDs have no extra

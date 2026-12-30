@@ -1,30 +1,40 @@
 # ODIN Feedparser Package
 
-The example feeds cover Østjyllands Brandvæsen (Aarhus) and Beredskab Fyn
-(Odense). Select feeds and station filters for the areas you want to follow.
-The YAML header includes a Markdown dashboard card example.
+Count incidents at selected stations over the past 24 hours and temporarily
+poll a feed more often while you wait for a new report. The examples cover
+Østjyllands Brandvæsen (Aarhus) and Beredskab Fyn (Odense).
 
 ## Installation
 
-1. Install the [Feedparser custom integration](https://github.com/custom-components/feedparser).
-2. [Configure the source feeds](#source-feeds) in the Feedparser UI. Check
-   the entity IDs and the `entries` attribute in Developer Tools → States.
-3. Enable Home Assistant packages and copy
-   [`odin_feedparser.yaml`](odin_feedparser.yaml) into `/config/packages/`.
-4. Copy [`odin.jinja`](../../custom_templates/odin.jinja) into
-   `/config/custom_templates/odin.jinja` and reload custom templates.
-5. [Set the source IDs and station patterns](odin_feedparser.reference.md#main-dependencies)
-   in the package and any dashboard cards to match your feeds.
-6. Check the Home Assistant configuration and restart to load the package.
+[Enable packages](../../README.md#install-a-package) if needed. Install the
+[Feedparser custom integration](https://github.com/custom-components/feedparser)
+and [configure the source feeds](#source-feeds) in its UI.
+In **Developer Tools → States**, note each feed’s entity ID and check its
+`entries` attribute.
+If you already use ODIN, read the [upgrade notes](#upgrading-an-existing-installation) first.
 
-Packages can be enabled in `configuration.yaml` with:
+<a id="files-and-configuration"></a>
 
-```yaml
-homeassistant:
-  packages: !include_dir_named packages
-```
+**Download both files.** The YAML creates summary sensors and polling controls.
+It imports `odin.jinja` to count incidents even without a dashboard.
 
-Merge this into an existing `homeassistant:` block if you already have one.
+On GitHub, open each file and choose **Download raw file**. Create any missing folders.
+
+| Download | Save as |
+| --- | --- |
+| [odin_feedparser.yaml](odin_feedparser.yaml) | `/config/packages/odin_feedparser.yaml` |
+| [odin.jinja](../../custom_templates/odin.jinja) | `/config/custom_templates/odin.jinja` |
+
+1. [Set the source IDs and station patterns](odin_feedparser.reference.md#main-dependencies)
+   in the YAML. Keep the summary sensor IDs and `unique_id` values unchanged.
+2. Reload custom templates in **Developer Tools → YAML**, check the
+   configuration and restart Home Assistant.
+3. After the next feed update, [check the summary sensors](#validation)
+   against the entries for your stations over the past 24 hours.
+
+The [optional dashboard](#optional-dashboard) shows individual reports.
+The [entity reference](odin_feedparser.reference.md) explains the sensors
+and polling controls.
 
 ## Source feeds
 
@@ -61,17 +71,19 @@ Replace [`odin.jinja`](../../custom_templates/odin.jinja) and reload custom
 templates. Updating the package leaves your dashboard cards unchanged.
 
 If you use the example card, note your settings for `header`, `station`,
-`odin_entity`, `remove_station` and `hours_cutoff`. Replace the card’s contents
-with the [latest card YAML](odin_feedparser.yaml#L79-L140). Remove the first
-`#` and the space after it from each line, then reapply your settings and save.
+`odin_entity`, `remove_station` and `hours_cutoff`. Replace the card using
+the steps below and reapply your settings.
 
-## Files and configuration
+## Optional dashboard
 
-| Origin in this repo | Destination in your config | Purpose | Example / configuration |
-| --- | --- | --- | --- |
-| [odin_feedparser.yaml](odin_feedparser.yaml) | `/config/packages/odin_feedparser.yaml` | Summary sensors, helpers and polling controls | Markdown dashboard example in the YAML header |
-| [odin.jinja](../../custom_templates/odin.jinja) | `/config/custom_templates/odin.jinja` | Required incident parsing/display macros | Imported by the package; reload custom templates after installing |
-| [Entity reference](odin_feedparser.reference.md) | Documentation only | Package entities and current behavior | Adapt its example entity IDs consistently when choosing other feeds |
+The example Markdown card reads reports from Feedparser for the last **48 hours**.
+Its time window is independent of the **24-hour** summary sensors.
+
+1. Copy the [card example](odin_feedparser.yaml#L79-L140) into a **Manual**
+   dashboard card. Remove the first `#` and the following space from each
+   line, preserving indentation and any remaining `#` characters.
+2. Set `odin_entity` to the source feed’s entity ID and `station` to your
+   station pattern. Adjust `header` and `hours_cutoff` if needed, then save.
 
 ## Validation
 

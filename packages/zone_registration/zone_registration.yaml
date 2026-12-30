@@ -3,7 +3,7 @@
 #
 # Author: Torsten Juul-Jensen
 # Stores records privately in /config/data/csv and invokes the maintained Bash
-# helper in /config/packages. See zone_registration.README.md for operation.
+# helper in /config/packages. See packages/zone_registration/README.md for setup.
 #
 ################################################
 ## Changelog
@@ -100,22 +100,21 @@
 #
 #
 ################################################
-## Preconditions
-################################################
-# - apexchart-card
-#
-################################################ 
 ## Installation
 ################################################
-# 1. Place the package files (.yaml AND .sh) on your home assistant device in the /config/packages/ directory.
-# 2. Restart your Home Assistant instance to load the package file.
-# 3. Restart your Home Assistant instance AGAIN, to execute commands in automation.zone_registration_initialize_start_values
-# 4. Add Entity cards to your Lovelace interface to access package options
-# 5. Go to the Lovelace card "Zones registration config" and select Zone, Person Entity and Zone registration config label.
-# 6. Save the config -> "Press RUN"
-# 
+# Requires Bash, GNU date, realpath, mktemp, awk and Python 3.9+.
+# 1. Enable packages and install all three files:
+#    /config/packages/zone_registration.yaml
+#    /config/packages/zone_registration.sh
+#    /config/utils/zone-registration-statistics.py
+# 2. Check the configuration and restart Home Assistant. Initial setup creates
+#    /config/data/csv/ for private records.
+# 3. Choose a zone and person, enter a label and run script.zone_registration_save_config.
+# 4. Enable arrival or departure logging, or both, for automatic registration.
 #
-################################################ 
+# The example controls use built-in cards. Only the charts need apexcharts-card.
+#
+################################################
 ## Lovelace config
 ################################################ 
 # (Recommended) Add config below to your lovelace interface as entity cards:
