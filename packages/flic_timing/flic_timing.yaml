@@ -1,0 +1,400 @@
+# Flic timing tester for the Flic Hub Studio REST and MQTT bridges.
+# Choose a button and gesture on the card. Measure raw press/release states
+# and optionally toggle a light, start a script or trigger an automation.
+# Requires the bridge's button and connectivity binary sensors. No companion
+# package or custom templates. Custom timing in the Flic button gestures
+# blueprint calls script.flic_timing_measure. Both recognition modes honor
+# the pause switch for the selected button. Other listeners need a pause check.
+# https://github.com/tjuuljensen/Home-Assistant-Contributions#use-a-flic-button
+
+input_boolean:
+  flic_timing_pause:
+    name: Pause Flic automations
+    icon: mdi:pause-circle-outline
+    initial: false
+
+input_select:
+  flic_timing_button:
+    name: Flic button
+    icon: mdi:gesture-tap-button
+    options: ["Disabled"]
+    initial: Disabled
+  flic_timing_goal:
+    name: Expected gesture
+    icon: mdi:gesture-tap
+    options: ["Any gesture", "1", "2", "3", "4", "5", "Hold"]
+  flic_timing_action:
+    name: On match
+    icon: mdi:play-circle-outline
+    options: ["Feedback only", "Light", "Script", "Automation"]
+    initial: Feedback only
+  flic_timing_target:
+    name: Match target
+    icon: mdi:target
+    options: ["No target"]
+    initial: No target
+
+input_number:
+  flic_timing_gap:
+    name: Maximum gap
+    icon: mdi:timer-outline
+    min: 100
+    max: 2000
+    step: 25
+    initial: 500
+    mode: slider
+    unit_of_measurement: ms
+  flic_timing_hold:
+    name: Minimum hold
+    icon: mdi:gesture-tap-hold
+    min: 250
+    max: 3000
+    step: 50
+    initial: 800
+    mode: slider
+    unit_of_measurement: ms
+
+input_text:
+  flic_timing_result:
+    name: Flic timing result
+    initial: Ready
+    max: 255
+  flic_timing_comparison:
+    name: Flic timing comparison
+    initial: "Idle"
+    max: 255
+
+script:
+  flic_timing_measure:
+    alias: Flic timing measure
+    description: Measure one burst starting with the caller's off-to-on transition.
+    mode: parallel
+    sequence:
+      - variables:
+          connection: "{{ button ~ '_connectivity' }}"
+          testing: "{{ test_run | default(false) }}"
+          down: "{{ started | float }}"
+          # Only the tester supplies snapshots. The blueprint works independently
+          # of the bridge version and the hub clock.
+          samples: "{{ initial_samples | default([]) }}"
+          presses: []
+          gaps: []
+          count: 0
+          holds: 0
+          problem: ""
+          finished: false
+      - repeat:
+          sequence:
+            - wait_template: >-
+                {{ not is_state(button, 'on') or not is_state(connection, 'on')
+                   or (testing and not is_state('input_text.flic_timing_result', 'Measuring')) }}
+              timeout: "00:00:15"
+            - if: >-
+                {{ not wait.completed or not is_state(button, 'off')
+                   or not is_state(connection, 'on') }}
+              then:
+                - variables:
+                    problem: "Missing release or connection lost"
+              else:
+                - variables:
+                    up: "{{ as_timestamp(states[button].last_changed) }}"
+                    duration: "{{ ((up - down) * 1000) | round(3) }}"
+                    count: "{{ count + 1 }}"
+                    holds: "{{ holds + (1 if duration >= hold_ms | int else 0) }}"
+                    presses: "{{ presses + [duration | round | int] if count <= 6 else presses }}"
+                    samples: >-
+                      {{ samples + [dict(states[button].attributes)]
+                         if testing and count <= 6 else samples }}
+                # Consume the entire burst, even after the goal is exceeded.
+                - wait_template: >-
+                    {{ not is_state(button, 'off') or not is_state(connection, 'on')
+                       or (testing and not is_state('input_text.flic_timing_result', 'Measuring')) }}
+                  timeout:
+                    milliseconds: "{{ [0, gap_ms | int - (as_timestamp(now()) - up) * 1000] | max | round | int }}"
+                - choose:
+                    - conditions: "{{ not is_state(connection, 'on') or not has_value(button) }}"
+                      sequence:
+                        - variables:
+                            problem: "Connection lost"
+                    - conditions: "{{ not wait.completed }}"
+                      sequence:
+                        - variables:
+                            finished: true
+                  default:
+                    - variables:
+                        down: "{{ as_timestamp(states[button].last_changed) }}"
+                        gap: "{{ ((down - up) * 1000) | round(3) }}"
+                        gaps: "{{ gaps + [gap | round | int] if count <= 5 else gaps }}"
+                        samples: >-
+                          {{ samples + [dict(states[button].attributes)]
+                             if testing and count <= 5 else samples }}
+                        problem: "{{ 'Late transition' if gap > gap_ms | int else '' }}"
+          until: >-
+            {{ finished or problem != ''
+               or (testing and not is_state('input_text.flic_timing_result', 'Measuring')) }}
+      - variables:
+          gesture: >-
+            {% if finished and not problem and count == 1 and holds == 1 %}
+              hold
+            {% elif finished and not problem and holds == 0 and 1 <= count <= 5 %}
+              {{ 'tap_' ~ count }}
+            {% else %}
+              invalid
+            {% endif %}
+          matched: >-
+            {{ gesture != 'invalid' and
+               (goal == 'Any gesture' or gesture == ('hold' if goal == 'Hold' else 'tap_' ~ goal)) }}
+          transport: >-
+            {{ samples[1].get('bridge_transport', '') if samples | length >= 2 else '' }}
+          # Previous pause, first press, first gap, second press, etc.
+          # A missing edge invalidates its adjacent intervals only.
+          hub_intervals: >-
+            {% set ns = namespace(values=[]) %}
+            {% for i in range(1, samples | length) %}
+              {% set a, b = samples[i-1], samples[i] %}
+              {% set start = a.get('timestamp_ms') | int(0) %}
+              {% set elapsed = b.get('timestamp_ms') | int(0) - start %}
+              {% set valid = transport in ['REST', 'MQTT']
+                  and a.get('bridge_transport') == b.get('bridge_transport') == transport
+                  and a.get('hub_serial_number') == b.get('hub_serial_number') == samples[1].get('hub_serial_number')
+                  and a.get('timestamp_edge') == ('up' if i % 2 else 'down')
+                  and b.get('timestamp_edge') == ('down' if i % 2 else 'up')
+                  and start > 0 and b.get('previous_timestamp_ms') | int(0) == start
+                  and 0 <= elapsed <= 60000 %}
+              {% set ns.values = ns.values + [elapsed if valid else none] %}
+            {% endfor %}
+            {{ ns.values }}
+          result:
+            matched: "{{ matched }}"
+            gesture: "{{ gesture }}"
+            count: "{{ count }}"
+            holds: "{{ holds }}"
+            presses: "{{ presses }}"
+            gaps: "{{ gaps }}"
+            transport: "{{ transport }}"
+            hub_intervals: "{{ hub_intervals }}"
+            problem: "{{ problem }}"
+      - stop: Return the measured gesture
+        response_variable: result
+
+automation:
+  - id: flic_timing_discover_buttons
+    alias: Flic timing discover buttons
+    mode: single
+    triggers:
+      - trigger: homeassistant
+        event: start
+      # The REST bridge republishes its states after HA has started.
+      - trigger: time_pattern
+        seconds: "/15"
+    actions:
+      - variables:
+          options: >-
+            {% set ns = namespace(items=[]) %}
+            {% for b in states.binary_sensor
+               | selectattr('entity_id', 'match', '^binary_sensor[.]flic_[0-9a-f]{12}$') %}
+              {% set ns.items = ns.items + [b.name[:100] ~ ' / ' ~ b.object_id] %}
+            {% endfor %}
+            {{ ['Disabled'] + (ns.items | sort) }}
+      - condition: template
+        value_template: "{{ options != state_attr('input_select.flic_timing_button', 'options') }}"
+      - action: input_select.set_options
+        target:
+          entity_id: input_select.flic_timing_button
+        data:
+          options: "{{ options }}"
+
+  - id: flic_timing_prepare_targets
+    alias: Flic timing prepare targets
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id: input_select.flic_timing_action
+        to: null
+    actions:
+      - variables:
+          domain: "{{ states('input_select.flic_timing_action') | lower }}"
+      - action: input_select.set_options
+        target:
+          entity_id: input_select.flic_timing_target
+        data:
+          options: >-
+            {% if domain in ['light', 'script', 'automation'] %}
+              {{ ['No target'] + (states[domain] | map(attribute='entity_id')
+                   | reject('match', '^(script|automation)[.]flic_timing_') | sort) }}
+            {% else %}
+              {{ ['No target'] }}
+            {% endif %}
+
+  - id: flic_timing_reset_result
+    alias: Flic timing reset result
+    mode: restart
+    triggers:
+      - trigger: state
+        entity_id:
+          - input_select.flic_timing_button
+          - input_boolean.flic_timing_pause
+          - input_select.flic_timing_goal
+          - input_number.flic_timing_gap
+          - input_number.flic_timing_hold
+          - input_select.flic_timing_action
+          - input_select.flic_timing_target
+        to: null
+      - trigger: event
+        event_type: automation_reloaded
+    actions:
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.flic_timing_result
+        data:
+          value: Ready
+
+  - id: flic_timing_test_gesture
+    alias: Flic timing test gesture
+    # Further downs are handled by the active measurement.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: template
+        value_template: >-
+          {% set key = states('input_select.flic_timing_button').split(' / ') | last %}
+          {{ key.startswith('flic_') and is_state('binary_sensor.' ~ key, 'on') }}
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.from_state is not none and trigger.from_state.state == 'off'
+             and trigger.entity_id == 'binary_sensor.' ~ states('input_select.flic_timing_button').split(' / ') | last
+             and is_state(trigger.entity_id ~ '_connectivity', 'on') }}
+    actions:
+      - variables:
+          goal: "{{ states('input_select.flic_timing_goal') }}"
+          previous_gap: >-
+            {{ ((trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds()
+                * 1000) | round | int }}
+          domain: "{{ states('input_select.flic_timing_action') | lower }}"
+          destination: "{{ states('input_select.flic_timing_target') }}"
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.flic_timing_result
+        data:
+          value: Measuring
+      - action: script.flic_timing_measure
+        data:
+          button: "{{ trigger.entity_id }}"
+          started: "{{ as_timestamp(trigger.to_state.last_changed) }}"
+          goal: "{{ goal }}"
+          gap_ms: "{{ states('input_number.flic_timing_gap') | int }}"
+          hold_ms: "{{ states('input_number.flic_timing_hold') | int }}"
+          test_run: true
+          # MQTT attributes may arrive in the same update cycle as the state.
+          # Never substitute a later physical press for the triggering one.
+          initial_samples: >-
+            {% set current = states[trigger.entity_id] %}
+            {% set first = current if current.last_changed == trigger.to_state.last_changed
+                           else trigger.to_state %}
+            {{ [dict(trigger.from_state.attributes), dict(first.attributes)] }}
+        response_variable: reading
+      - condition: state
+        entity_id: input_text.flic_timing_result
+        state: Measuring
+      # Store the bounded timing rows before publishing the visible result.
+      # The prefix keeps the JSON a string when HA renders native templates.
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.flic_timing_comparison
+        data:
+          value: >-
+            {% set pause = previous_gap if states('input_number.flic_timing_gap') | int(0)
+                           < previous_gap <= 5000 else none %}
+            v1|{{ [reading.transport, reading.presses, reading.gaps, pause, reading.hub_intervals] | to_json }}
+      - condition: state
+        entity_id: input_text.flic_timing_result
+        state: Measuring
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.flic_timing_result
+        data:
+          value: >-
+            {% set taps = reading.count - reading.holds %}
+            {{ 'Match' if reading.matched else 'Miss' }} at {{ now().strftime('%H:%M:%S') }}
+            |
+            {% if reading.problem %}
+            {{ reading.problem }}.
+            {% elif goal == 'Any gesture' and reading.matched %}
+            Detected {{ 'a hold' if reading.holds else taps ~ (' tap' if taps == 1 else ' taps') }}.
+            {% else %}
+            Expected {{ '1-5 taps or one hold' if goal == 'Any gesture' else
+                        'a hold' if goal == 'Hold' else goal ~ (' tap' if goal | int == 1 else ' taps') }}.
+            Received {{ taps }} {{ 'tap' if taps == 1 else 'taps' }}
+            and {{ reading.holds }} {{ 'hold' if reading.holds == 1 else 'holds' }}.
+            {% endif %}
+            | Presses (ms) {{ reading.presses | join(', ') or '-' }}
+            | Gaps (ms) {{ reading.gaps | join(', ') or '-' }}
+            {% if reading.matched and reading.gaps %}
+            ({{ states('input_number.flic_timing_gap') | int(0) - reading.gaps | max }} ms to spare)
+            {% endif %}
+            {% if states('input_number.flic_timing_gap') | int(0) < previous_gap <= 5000 %}
+            | Previous pause of {{ previous_gap }} ms exceeded the gap.
+            {% endif %}
+      - condition: template
+        value_template: >-
+          {{ reading.matched and domain in ['light', 'script', 'automation']
+             and destination.startswith(domain ~ '.') and has_value(destination)
+             and is_state('input_select.flic_timing_target', destination)
+             and is_state(trigger.entity_id ~ '_connectivity', 'on') }}
+      - choose:
+          - conditions: "{{ domain == 'automation' and is_state(destination, 'on') }}"
+            sequence:
+              - action: automation.trigger
+                target:
+                  entity_id: "{{ destination }}"
+                data:
+                  skip_condition: false
+          - conditions: "{{ domain == 'light' }}"
+            sequence:
+              - action: light.toggle
+                target:
+                  entity_id: "{{ destination }}"
+          - conditions: "{{ domain == 'script' }}"
+            sequence:
+              - action: script.turn_on
+                target:
+                  entity_id: "{{ destination }}"
+
+  - id: flic_timing_finish_session
+    alias: Flic timing finish session
+    # Idle expiry selects Disabled, which also fires the first trigger.
+    mode: single
+    max_exceeded: silent
+    triggers:
+      - trigger: state
+        entity_id: input_select.flic_timing_button
+        to: Disabled
+        id: disabled
+      - trigger: time_pattern
+        minutes: "*"
+        id: idle
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ trigger.id == 'disabled' or
+             (is_state('input_boolean.flic_timing_pause', 'on')
+              and (now() - [states.input_boolean.flic_timing_pause.last_changed,
+                            states.input_select.flic_timing_button.last_changed,
+                            states.input_text.flic_timing_result.last_changed] | max).total_seconds() >= 900) }}
+    actions:
+      - if: "{{ trigger.id == 'idle' }}"
+        then:
+          - action: input_select.select_option
+            target:
+              entity_id: input_select.flic_timing_button
+            data:
+              option: Disabled
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.flic_timing_pause
+      - action: input_select.select_option
+        target:
+          entity_id: input_select.flic_timing_action
+        data:
+          option: Feedback only

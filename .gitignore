@@ -7,10 +7,12 @@
 !blueprints/copy_move_todo_list
 !blueprints/device_charge_control
 !blueprints/device_charge_control/scripts
+!blueprints/flic_button/
 !blueprints/
 !packages/
 !packages/battery_alert/
 !packages/copy_move_todo_list
+!packages/flic_timing/
 !packages/hue_motion_sensor_sensitivity/
 !packages/hue_motion_sensor_sensitivity/images/
 !packages/pollen_denmark/

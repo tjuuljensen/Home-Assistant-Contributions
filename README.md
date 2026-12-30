@@ -12,6 +12,7 @@ by type, with links to the source files, companion scripts and guides.
 | I want to… | What I’ll need |
 | --- | --- |
 | [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
+| [Use a Flic button](#use-a-flic-button) | A Flic button and a Flic Hub running the Flic Hub Studio bridge |
 | [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
 | [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
 | [Adjust Hue motion sensitivity and edit start times](#adjust-hue-motion-sensitivity) | The Philips Hue integration and either a bridge-connected motion sensor or a MotionAware area on a Hue Bridge Pro |
@@ -23,8 +24,8 @@ by type, with links to the source files, companion scripts and guides.
 **New to Home Assistant?** There are two ways to get started with these automations.
 
 - **Import a blueprint** with one of the buttons below. Create an automation
-  for charging or a script for to-do lists, select the blueprint, fill in
-  the form and save.
+  for charging or Flic buttons, or a script for to-do lists. Select the
+  blueprint, fill in the form and save.
 - **[Install a package](#install-a-package)** to add a feature such as pollen
   forecasts. You’ll copy a configuration file and any supporting files into
   your Home Assistant folder.
@@ -65,6 +66,46 @@ online and give a low battery a little more charging time when it goes offline.
 or the [Linux script](blueprints/device_charge_control/scripts/send_laptop_battery_status.sh)
 on the laptop to send readings to Home Assistant. The [Linux setup guide](blueprints/device_charge_control/scripts/linux_trigger_configuration.md)
 shows how to send updates on a schedule or when power changes.
+
+## Use a Flic button
+
+Use one automation per button. For example, a single tap toggles a bedside
+light, a double tap activates a scene and a hold turns the lights off.
+Leave gestures you don't use empty.
+
+1. Connect the button through the [Flic Hub Studio bridge](https://github.com/tjuuljensen/flic-hub-home-assistant).
+   In **Developer Tools > States**, check that `binary_sensor.flic_<address>`
+   changes with each press and that its `_connectivity` sensor is on.
+2. Choose how to recognize gestures.
+   - **Custom timing** (default) supports one to five taps and a hold.
+     [Install the package](#install-a-package) using
+     [flic_timing.yaml](packages/flic_timing/flic_timing.yaml) before using
+     this mode. Start with a 500 ms gap from release to the next press
+     and an 800 ms hold. Actions run after one quiet gap.
+   - **Native Flic** uses the hub's single tap, double tap and hold events
+     immediately. It needs REST 1.3.0 or MQTT 2.0.0-mqtt.2 or newer and
+     works without the package. A new gesture interrupts the previous
+     action list. Custom thresholds and taps 3-5 are ignored.
+3. Import the blueprint below and create an automation. Select the main
+   button sensor, choose **Gesture recognition** and expand the gestures
+   you want to configure. Disable any replaced handlers before testing.
+
+[![Import Flic button gestures into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/blob/main/blueprints/flic_button/flic_button.yaml)
+[View the Flic blueprint](blueprints/flic_button/flic_button.yaml)
+
+**Find comfortable timings.** With the package installed, paste the
+[tester card](packages/flic_timing/flic-timing-card.yaml) into a Manual
+dashboard card. Select a button, **Any gesture** and **Feedback only**.
+Pause this button's blueprint actions while testing. Other listeners may
+still run. Try a double tap and adjust **Max gap** until both taps register
+together. Choose **Finish testing** and copy your timings into the
+automation's **Custom timing settings**. The tester always measures raw
+presses, even if the automation uses Native Flic.
+
+**Switching bridges?** Stop the old bridge first. Keep the same button and
+connectivity entity IDs. Native Flic checks the button's `bridge_transport`
+attribute automatically and ignores missing or unknown values. For MQTT,
+check that `event.flic_<address>_action` updates with each gesture.
 
 ## See which batteries need replacing
 
@@ -312,6 +353,7 @@ the next integration update can replace your edits.
 | [`copy_move_todo_list.yaml`](blueprints/copy_move_todo_list/copy_move_todo_list.yaml) | Script | Copy or move items between two preset lists |
 | [`device_charger_control_always_on.yaml`](blueprints/device_charge_control/device_charger_control_always_on.yaml) | Automation | Control a charger using battery level |
 | [`device_charger_control_plugged_in_and_out.yaml`](blueprints/device_charge_control/device_charger_control_plugged_in_and_out.yaml) | Automation | Control a charger using battery level and device presence |
+| [`flic_button.yaml`](blueprints/flic_button/flic_button.yaml) | Automation | Assign actions to Flic gestures with custom or native timing |
 
 ### Packages
 
@@ -323,6 +365,7 @@ for file locations.
 | --- | --- | --- |
 | [Battery Alert](packages/battery_alert/battery_alert.README.md) | [`battery_alert.yaml`](packages/battery_alert/battery_alert.yaml) | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) |
 | [Copy/Move To-Do List](packages/copy_move_todo_list/copy_move_todo_list_package.README.md) | [`copy_move_todo_list_package.yaml`](packages/copy_move_todo_list/copy_move_todo_list_package.yaml) | None |
+| [Flic timing](#use-a-flic-button) | [`flic_timing.yaml`](packages/flic_timing/flic_timing.yaml) | None |
 | [Hue Motion Sensor Sensitivity](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) | [`hue_motion_sensor_sensitivity.yaml`](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) |
 | [ODIN Feedparser](packages/odin_feedparser/odin_feedparser.README.md) · [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | [`odin_feedparser.yaml`](packages/odin_feedparser/odin_feedparser.yaml) | [`odin.jinja`](custom_templates/odin.jinja) |
 | [Pollen Denmark](packages/pollen_denmark/pollen_denmark.README.md) | [`pollen_denmark.yaml`](packages/pollen_denmark/pollen_denmark.yaml) | None |
@@ -354,6 +397,7 @@ See [requirements and command examples](#maintain-your-home-assistant-setup).
 
 ### Dashboard examples
 
+- [Flic timing tester](packages/flic_timing/flic-timing-card.yaml) needs the [Flic timing package](#use-a-flic-button).
 - [Battery Alert card](packages/battery_alert/battery_alert.README.md#recommended-dashboard-card)
   and [Hue controls](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
   are in the package guides.

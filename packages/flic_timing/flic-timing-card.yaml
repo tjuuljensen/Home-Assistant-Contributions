@@ -1,0 +1,133 @@
+# Paste this entire stack into a Manual card after installing flic_timing.yaml.
+type: vertical-stack
+cards:
+  - type: entities
+    title: Flic timing
+    show_header_toggle: false
+    entities:
+      - entity: input_select.flic_timing_button
+        name: Button
+      - type: conditional
+        conditions:
+          - entity: input_select.flic_timing_button
+            state_not: Disabled
+        row:
+          entity: input_boolean.flic_timing_pause
+          name: Pause automations for this button
+      - entity: input_select.flic_timing_goal
+        name: Goal
+      - entity: input_number.flic_timing_gap
+        name: Max gap
+      - entity: input_number.flic_timing_hold
+        name: Hold from
+  - type: markdown
+    content: >-
+      {% set key = states('input_select.flic_timing_button').split(' / ') | last %}
+      {% set button = 'binary_sensor.' ~ key %}
+      {% set result = states('input_text.flic_timing_result') %}
+      {% set parts = result.split(' | ') %}
+      {% if not key.startswith('flic_') %}
+      <ha-alert alert-type="info">Select a Flic to begin. Normal button handling is active.</ha-alert>
+      {% elif not has_value(button) or not is_state(button ~ '_connectivity', 'on') %}
+      <ha-alert alert-type="error">Button disconnected or unavailable. Check the Flic Hub before testing.</ha-alert>
+      {% elif result == 'Measuring' %}
+      <ha-alert alert-type="info">{{ 'Button down. Release to measure.' if is_state(button, 'on') else 'Waiting for the next press...' }}</ha-alert>
+      {% elif parts | length in [4, 5] %}
+      {% set raw = states('input_text.flic_timing_comparison') %}
+      {% set data = raw[3:] | from_json([]) if raw.startswith('v1|') else [] %}
+      {% set compare = data | length == 5 and data[0] in ['REST', 'MQTT'] %}
+      <ha-alert alert-type="{{ 'success' if result.startswith('Match') else 'error' }}">
+      <b>{{ parts[0] | e }}</b><br>{{ parts[1] | trim | e }}
+      {% if compare %}
+      {% if result.startswith('Match') and data[2] %}
+      <br>{{ states('input_number.flic_timing_gap') | int(0) - data[2] | max }} ms to spare.
+      {% endif %}
+      {% if parts | length == 5 %}<br>{{ parts[4] | trim | e }}{% endif %}
+      {% else %}
+      {% for line in parts[2:] %}<br>{{ line | trim | e }}{% endfor %}
+      {% endif %}
+      </ha-alert>
+      {% if compare %}
+      {% set transport, presses, gaps, pause, hub = data %}
+      {% macro row(label, ha, index) -%}
+      {% set h = hub[index] | default(none) %}
+      <tr><td>{{ label }}</td><td>{{ h if h is number else '—' }}</td><td>{{ ha }}</td>
+      <td>{{ '%+d' | format(ha - h) if h is number else '—' }}</td></tr>
+      {%- endmacro %}
+      {% if presses or pause is number %}
+      <table>
+      <thead><tr><th>{{ transport }} (ms)</th><th>Hub</th><th>HA</th><th>HA − Hub</th></tr></thead>
+      <tbody>
+      {% if pause is number %}{{ row('Prior gap', pause, 0) }}{% endif %}
+      {% for p in presses %}
+      {{ row('Press ' ~ loop.index, p, 2 * loop.index - 1) }}
+      {% if loop.index0 < gaps | length %}
+      {{ row('Gap ' ~ loop.index, gaps[loop.index0], 2 * loop.index) }}
+      {% endif %}
+      {% endfor %}
+      </tbody></table>
+      HA decides the match. A positive difference means HA measured a longer interval.
+      {% if none in hub[1:] or (pause is number and hub[0] is none) %}
+      A dash means the hub timestamps could not be paired.
+      {% endif %}
+      {% endif %}
+      {% else %}
+      HA timings only. Update the Flic Hub bridge to compare intervals.
+      {% endif %}
+      {% elif is_state('input_select.flic_timing_goal', 'Any gesture') %}
+      <ha-alert alert-type="info">Try one to five taps or one hold. Leave a full gap after release.</ha-alert>
+      {% else %}
+      <ha-alert alert-type="info">Connected. Press and release, then leave a full gap to see the result.</ha-alert>
+      {% endif %}
+      {% if key.startswith('flic_') %}
+      {% if is_state('input_boolean.flic_timing_pause', 'on') %}
+      <ha-alert alert-type="warning">Normal Flic actions paused for this button. Testing ends after 15 minutes of inactivity.</ha-alert>
+      {% else %}
+      <ha-alert alert-type="info">Normal Flic actions can still run.</ha-alert>
+      {% endif %}
+      {% endif %}
+  - type: entities
+    show_header_toggle: false
+    entities:
+      - entity: input_select.flic_timing_action
+      - type: conditional
+        conditions:
+          - entity: input_select.flic_timing_action
+            state_not: Feedback only
+        row:
+          entity: input_select.flic_timing_target
+          name: Target
+  - type: markdown
+    content: >-
+      {% set mode = states('input_select.flic_timing_action') %}
+      {% if mode == 'Light' %}
+      Each match toggles the light.
+      {% elif mode == 'Script' %}
+      Each match starts the selected script without passing any parameters.
+      {% elif mode == 'Automation' %}
+      Each match runs the selected automation's actions if it is enabled and
+      its conditions pass. It skips the usual trigger, so choose an automation
+      that can run without trigger data.
+      {% else %}
+      Only the test result is shown.
+      {% endif %}
+      {% if mode != 'Feedback only' and is_state('input_select.flic_timing_goal', 'Any gesture') %}
+      **Any gesture** runs this action for every valid tap count and hold.
+      {% endif %}
+  - type: conditional
+    conditions:
+      - condition: state
+        entity: input_select.flic_timing_button
+        state_not: Disabled
+    card:
+      type: button
+      name: Finish testing
+      icon: mdi:stop-circle-outline
+      icon_height: 28px
+      tap_action:
+        action: perform-action
+        perform_action: input_select.select_option
+        target:
+          entity_id: input_select.flic_timing_button
+        data:
+          option: Disabled

@@ -1,0 +1,211 @@
+blueprint:
+  name: Flic button gestures
+  domain: automation
+  description: >-
+    Set up one automation per Flic button. Choose how to recognize gestures,
+    then expand the gestures you want to use. Empty sections run no actions.
+    Select the main button sensor from the Flic Hub Studio bridge. Both modes
+    check its connectivity sensor and honor the timing tester's pause switch.
+    [Setup and timing package](https://github.com/tjuuljensen/Home-Assistant-Contributions#use-a-flic-button)
+  input:
+    button:
+      name: Flic button
+      description: Choose the main Flic binary sensor. Exclude connectivity sensors.
+      selector:
+        entity:
+          filter:
+            - domain: binary_sensor
+    recognition_mode:
+      name: Gesture recognition
+      description: >-
+        Custom timing uses the Flic timing package to measure one to five taps
+        or a hold. Native Flic runs single tap, double tap or hold actions as
+        soon as the hub reports them. It ignores custom timings and taps 3-5.
+        Native Flic detects the active bridge automatically.
+      default: single
+      selector:
+        select:
+          mode: dropdown
+          options:
+            - label: Custom timing
+              value: single
+            - label: Native Flic
+              value: restart
+    custom_timing:
+      name: Custom timing settings
+      icon: mdi:timer-outline
+      collapsed: true
+      input:
+        gap_ms:
+          name: Maximum gap from release to next press
+          default: 500
+          selector:
+            number:
+              min: 100
+              max: 2000
+              step: 25
+              unit_of_measurement: ms
+              mode: slider
+        hold_ms:
+          name: Minimum hold duration
+          default: 800
+          selector:
+            number:
+              min: 250
+              max: 3000
+              step: 50
+              unit_of_measurement: ms
+              mode: slider
+    hold:
+      name: Hold
+      icon: mdi:gesture-tap-hold
+      collapsed: true
+      input:
+        hold_actions:
+          name: Actions
+          default: []
+          selector:
+            action: {}
+    tap_1:
+      name: Single tap
+      icon: mdi:gesture-tap
+      collapsed: true
+      input:
+        tap_1_actions:
+          name: Actions
+          default: []
+          selector:
+            action: {}
+    tap_2:
+      name: Double tap
+      icon: mdi:numeric-2-circle-outline
+      collapsed: true
+      input:
+        tap_2_actions:
+          name: Actions
+          default: []
+          selector:
+            action: {}
+    tap_3:
+      name: Triple tap (Custom timing only)
+      icon: mdi:numeric-3-circle-outline
+      collapsed: true
+      input:
+        tap_3_actions:
+          name: Actions
+          default: []
+          selector:
+            action: {}
+    tap_4:
+      name: Four taps (Custom timing only)
+      icon: mdi:numeric-4-circle-outline
+      collapsed: true
+      input:
+        tap_4_actions:
+          name: Actions
+          default: []
+          selector:
+            action: {}
+    tap_5:
+      name: Five taps (Custom timing only)
+      icon: mdi:numeric-5-circle-outline
+      collapsed: true
+      input:
+        tap_5_actions:
+          name: Actions
+          default: []
+          selector:
+            action: {}
+
+# The selector values double as HA run modes. A custom run owns the whole
+# sequence. A new native gesture can interrupt the previous action list.
+mode: !input recognition_mode
+max_exceeded: silent
+trigger_variables:
+  flic_button: !input button
+  flic_mode: !input recognition_mode
+triggers:
+  - trigger: state
+    id: custom
+    enabled: "{{ flic_mode == 'single' }}"
+    entity_id: !input button
+    from: "off"
+    to: "on"
+  - trigger: event
+    id: rest
+    enabled: "{{ flic_mode == 'restart' }}"
+    event_type: flic_click
+    event_data:
+      button_name: "{{ flic_button.split('.')[1] }}"
+  # Filter the HA event entity by ID so discovery can happen after startup
+  # and the automation does not depend on a particular MQTT topic prefix.
+  - trigger: event
+    id: mqtt
+    enabled: "{{ flic_mode == 'restart' }}"
+    event_type: state_changed
+    event_data:
+      entity_id: "{{ 'event.' ~ flic_button.split('.')[1] ~ '_action' }}"
+variables:
+  native_gesture: >-
+    {% set click = none %}
+    {% set source = state_attr(flic_button, 'bridge_transport') %}
+    {% if trigger.id | default('') == 'rest' and source == 'REST' %}
+      {% set click = trigger.event.data.get('click_type') %}
+    {% elif trigger.id | default('') == 'mqtt' and source == 'MQTT' %}
+      {% set old = trigger.event.data.get('old_state') %}
+      {% set new = trigger.event.data.get('new_state') %}
+      {# The event entity's state is HA's timestamp for the last gesture.
+         Ignore creation, restored values and attribute-only updates. #}
+      {% if old is not none and new is not none and old.state != 'unavailable'
+            and not new.attributes.get('restored') and new.state != old.state
+            and as_timestamp(new.state, 0) > as_timestamp(old.last_changed) %}
+        {% set click = new.attributes.get('event_type') %}
+      {% endif %}
+    {% endif %}
+    {{- {'single': 'tap_1', 'double': 'tap_2', 'hold': 'hold'}.get(click, 'invalid') }}
+conditions:
+  # Reject unrelated events before HA can interrupt a running native action.
+  - condition: template
+    value_template: "{{ trigger.id | default('') == 'custom' or native_gesture != 'invalid' }}"
+  - condition: template
+    value_template: &flic_button_ready >-
+      {{ is_state(flic_button ~ '_connectivity', 'on')
+         and states(flic_button) in ['on', 'off']
+         and (not is_state('input_boolean.flic_timing_pause', 'on')
+              or flic_button != 'binary_sensor.' ~ states('input_select.flic_timing_button').split(' / ') | last) }}
+actions:
+  - variables:
+      reading: "{{ dict(gesture=native_gesture, matched=native_gesture != 'invalid') }}"
+  - if: "{{ trigger.id | default('') == 'custom' }}"
+    then:
+      - action: script.flic_timing_measure
+        data:
+          button: !input button
+          started: "{{ as_timestamp(trigger.to_state.last_changed) }}"
+          goal: Any gesture
+          gap_ms: !input gap_ms
+          hold_ms: !input hold_ms
+        response_variable: reading
+  - condition: template
+    value_template: "{{ reading.matched }}"
+  - condition: template
+    value_template: *flic_button_ready
+  - choose:
+      - alias: Hold
+        conditions: "{{ reading.gesture == 'hold' }}"
+        sequence: !input hold_actions
+      - alias: Single tap
+        conditions: "{{ reading.gesture == 'tap_1' }}"
+        sequence: !input tap_1_actions
+      - alias: Double tap
+        conditions: "{{ reading.gesture == 'tap_2' }}"
+        sequence: !input tap_2_actions
+      - alias: Triple tap
+        conditions: "{{ reading.gesture == 'tap_3' }}"
+        sequence: !input tap_3_actions
+      - alias: Four taps
+        conditions: "{{ reading.gesture == 'tap_4' }}"
+        sequence: !input tap_4_actions
+      - alias: Five taps
+        conditions: "{{ reading.gesture == 'tap_5' }}"
+        sequence: !input tap_5_actions
