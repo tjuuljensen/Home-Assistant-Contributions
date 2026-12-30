@@ -11,12 +11,20 @@ Schedule output contains local labels and times. Keep it private.
 Outputs: JSON sensor data or public bridge labels. Diagnostics omit credentials.
 Registration creates a Hue user and saves a private file in /config/data.
 Name refresh, local aliases and confirmed removal update only that file.
-Only --set changes sensitivity. Physical sensors use v1 and a Zigbee address.
+Only --set changes sensitivity. Physical sensors prefer V2 with V1 compatibility.
+If --set reports changing, use --verify-set with the returned verification
+in the original target for GET-only confirmation. Never resend a pending write.
 MotionAware uses v2 and reads Home Assistant's entity registry for service IDs.
+--sync-ips and --refresh-names follow a changed Hue integration IP only after
+an authenticated, certificate-pinned V2 GET confirms the saved hardware ID.
 Requires Python 3.9+, a writable configuration directory and a local Hue Bridge.
 Author: Torsten Juul-Jensen
-Version: 2.7.0
+Version: 3.1.0
 Changelog:
+    3.1.0: Follow verified Hue integration IP changes without pairing again.
+    3.0.1: Identify failed bridges and report address mismatches during refresh.
+    3.0.0: Check physical service ownership at registration and before schedule edits.
+           Prefer V2 sensitivity and verify delayed changes without rewriting.
     2.7.0: Edit one fixed start time with revision checks and verified readback.
     2.6.0: Read existing fixed-time schedules for physical sensors and MotionAware.
     2.5.0: Discover MotionAware areas and verify individual service changes.
@@ -51,7 +59,7 @@ import tempfile
 from urllib.parse import quote
 
 
-VERSION = "2.7.0"
+VERSION = "3.1.0"
 ENTITY_REGISTRY = Path("/config/.storage/core.entity_registry")
 RESOURCE_ID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 SERVICES = ("convenience", "security")
@@ -67,6 +75,10 @@ LAN = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
 class BridgeError(Exception):
     """A message safe to display in Home Assistant."""
+
+
+class BridgeAccessError(BridgeError):
+    """A connection or authorization failure. Check the IP and registration."""
 
 
 def parse_target(encoded: str) -> dict:
@@ -194,19 +206,125 @@ def public_bridges(bridges: dict) -> list:
 
 def read_bridge_name(row: dict) -> str:
     """Older registrations have a pinned certificate but no saved bridge ID."""
+    config = request(row, "GET", "/config")
+    if not isinstance(config, dict):
+        raise BridgeError("Cannot read the bridge configuration. Check registration.")
+    if "bridge_id" in row and str(config.get("bridgeid")).lower() != row["bridge_id"]:
+        raise BridgeError("Bridge ID does not match. Verify the address in the Hue app.")
+    name = valid_name(config.get("name"))
+    if not name:
+        raise BridgeError("Check the bridge name in the Hue app.")
+    return name
+
+
+def hue_hosts(entries: set) -> dict:
+    """Only unambiguous, enabled Hue entries with private IPv4 addresses qualify."""
+    if not entries:
+        return {}
     try:
-        config = request(row, "GET", "/config")
-        if not isinstance(config, dict):
-            return ""
-        if "bridge_id" in row and str(config.get("bridgeid")).lower() != row["bridge_id"]:
-            return ""
-        return valid_name(config.get("name"))
-    except (BridgeError, OSError, ValueError, http.client.HTTPException):
-        return ""
+        path = ENTITY_REGISTRY.with_name("core.config_entries")
+        rows = json.loads(path.read_bytes())["data"]["entries"]
+    except (OSError, ValueError, TypeError, KeyError):
+        return {}
+    if not isinstance(rows, list):
+        return {}
+    hosts, seen = {}, set()
+    for row in rows:
+        if not isinstance(row, dict) or row.get("domain") != "hue" or row.get("disabled_by"):
+            continue
+        entry = row.get("entry_id")
+        if not isinstance(entry, str):
+            continue
+        if entry in seen:
+            hosts.pop(entry, None)
+            continue
+        seen.add(entry)
+        try:
+            hosts[entry] = local_ip(str(row["data"]["host"]))
+        except (BridgeError, TypeError, KeyError):
+            continue
+    counts = Counter(hosts.values())
+    return {entry: ip for entry, ip in hosts.items() if entry in entries and counts[ip] == 1}
+
+
+def refresh_reads(bridges: dict, read, hosts: dict | None = None) -> tuple[dict, list]:
+    """Keep good reads and report only safe, per-bridge failures to the setup card."""
+    def fetch(entry):
+        try:
+            return read(entry)
+        except BridgeError as error:
+            return error
+        except TimeoutError:
+            return BridgeAccessError("Connection timed out. Check power and network access.")
+        except ConnectionRefusedError:
+            return BridgeAccessError("Connection refused. Check the bridge IP and network access.")
+        except ssl.SSLError:
+            return BridgeAccessError("Could not establish a secure connection. Verify the bridge IP.")
+        except (ValueError, http.client.HTTPException):
+            return BridgeError("Invalid bridge response. Check the bridge firmware.")
+        except OSError:
+            return BridgeAccessError("Cannot reach the bridge. Check power and network access.")
+
+    values, failures = {}, {}
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for entry, value in zip(bridges, pool.map(fetch, bridges)):
+            if isinstance(value, BridgeError):
+                failures[entry] = value
+            else:
+                values[entry] = value
+    if hosts is None:
+        hosts = hue_hosts(set(failures))
+    issues = []
+    for entry, error in failures.items():
+        row = bridges[entry]
+        issue = dict(number=bridge_label(row["name"]), ip=row["ip"], error=str(error),
+                     access_error=isinstance(error, BridgeAccessError))
+        if entry in hosts and hosts[entry] != row["ip"]:
+            issue["integration_ip"] = hosts[entry]
+        issues.append(issue)
+    return values, issues
+
+
+def sync_ips(bridges: dict) -> tuple[dict, dict]:
+    """Commit only verified address changes, preserving every other registration field."""
+    hosts = hue_hosts(set(bridges))
+    changed = {key: bridges[key] for key, ip in hosts.items() if bridges[key]["ip"] != ip}
+    occupied = {row["ip"] for row in bridges.values()}
+
+    def verify(key):
+        row, ip = changed[key], hosts[key]
+        if ip in occupied:
+            raise BridgeError("The suggested IP belongs to another saved bridge. Check both registrations.")
+        identity = row.get("bridge_id")
+        if not isinstance(identity, str) or not re.fullmatch("[0-9a-f]{16}", identity):
+            raise BridgeAccessError("No saved hardware ID. Verify the bridge before renewing.")
+        # request() checks the saved pin on this socket before sending the existing key.
+        resources = v2(dict(row, ip=ip), "bridge")
+        if (len(resources) != 1 or resources[0].get("type") != "bridge"
+                or not isinstance(resources[0].get("bridge_id"), str)
+                or resources[0]["bridge_id"].lower() != identity):
+            raise BridgeError("Hardware ID mismatch. Check the bridge in the Philips Hue integration.")
+        return ip
+
+    verified, issues = refresh_reads(changed, verify, hosts)
+    for issue in issues:
+        issue["verification"] = True
+    updated = bridges.copy()
+    if verified:
+        if hue_hosts(set(bridges)) != hosts:
+            raise BridgeError("Hue addresses changed during verification. Refresh and retry.")
+        for key, ip in verified.items():
+            updated[key] = dict(bridges[key], ip=ip)
+        commit_bridges(bridges, updated)
+    return updated, {"previous_ips": [bridges[key]["ip"] for key in verified], "issues": issues}
 
 
 def update_names(bridges: dict, edit: str | None = None) -> dict:
     """Refresh all names, or edit the selected registration with a stale-selection guard."""
+    issues = []
+    if edit is None:
+        bridges, result = sync_ips(bridges)
+        issues = result["issues"]
     before = display_names(bridges)
     updated = {key: row.copy() for key, row in bridges.items()}
     refresh = list(updated)
@@ -238,25 +356,22 @@ def update_names(bridges: dict, edit: str | None = None) -> dict:
             updated[key]["alias"] = alias
             refresh = []
 
-    failed = 0
-    if refresh:
-        with ThreadPoolExecutor(max_workers=8) as pool:
-            names = pool.map(read_bridge_name, (bridges[k] for k in refresh))
-            for key, name in zip(refresh, names):
-                if name:
-                    updated[key]["hue_name"] = name
-                else:
-                    failed += 1
+    names, name_issues = refresh_reads({key: updated[key] for key in refresh},
+                                       lambda key: read_bridge_name(updated[key]))
+    for key, name in names.items():
+        updated[key]["hue_name"] = name
     commit_bridges(bridges, updated)
-    return bridge_result(before, updated, failed)
+    blocked = {issue["number"] for issue in issues}
+    issues.extend(issue for issue in name_issues if issue["number"] not in blocked)
+    return bridge_result(before, updated, issues)
 
 
-def bridge_result(before: dict, updated: dict, failed: int = 0) -> dict:
+def bridge_result(before: dict, updated: dict, issues: list | None = None) -> dict:
     """Let the dashboard follow a surviving bridge even if its display label changed."""
     rows = public_bridges(updated)
     for row in rows:
         row["previous_name"] = before[row["entry"]]
-    return {"bridges": rows, "failed": failed}
+    return {"bridges": rows, "failed": len(issues or []), "issues": issues or []}
 
 
 def remove_bridge(bridges: dict, encoded: str) -> dict:
@@ -300,7 +415,7 @@ def request(bridge: dict, method: str, suffix: str, payload: dict | None = None)
             path = "/api/config"
         else:
             if pin != bridge["pin"]:
-                raise BridgeError("Bridge certificate changed. Verify the IP before renewing access.")
+                raise BridgeAccessError("Bridge certificate changed. Verify the IP before renewing access.")
             if suffix.startswith("/clip/v2/resource/"):
                 path = suffix
                 headers["hue-application-key"] = bridge["user"]
@@ -309,8 +424,10 @@ def request(bridge: dict, method: str, suffix: str, payload: dict | None = None)
         body = json.dumps(payload) if payload is not None else None
         connection.request(method, path, body, headers)
         response = connection.getresponse()
+        if response.status in (401, 403):
+            raise BridgeAccessError("Bridge denied access. Check whether the package key was revoked.")
         if response.status != 200:
-            raise BridgeError("Bridge rejected the request. Check registration.")
+            raise BridgeError(f"Bridge returned HTTP {response.status}. Check the bridge and retry.")
         return json.loads(response.read())
     finally:
         connection.close()
@@ -322,7 +439,7 @@ def v2(bridge: dict, resource: str, payload: dict | None = None) -> list:
     if (not isinstance(result, dict) or result.get("errors") != []
             or not isinstance(result.get("data"), list)
             or not all(isinstance(item, dict) for item in result["data"])):
-        raise BridgeError("Hue could not confirm the MotionAware request. Refresh before retrying.")
+        raise BridgeError("Hue could not confirm the V2 request. Refresh before retrying.")
     return result["data"]
 
 
@@ -374,23 +491,19 @@ def discover_areas(bridges: dict) -> dict:
     """A missing registry or an offline bridge must not suppress physical sensors."""
     try:
         registry = registry_services()
-    except BridgeError:
-        return {"entities": [], "failed": len(bridges)}
+    except BridgeError as error:
+        return {"entities": [], "failed": len(bridges), "registry_error": str(error)}
 
     def discover(entry):
         candidates = {entity: uid for (key, entity), uid in registry.items() if key == entry and uid}
         if not candidates:
             return []
-        try:
-            links = area_links(v2(bridges[entry], AREA))
-            return [entity for entity, uid in candidates.items() if uid in links]
-        except (BridgeError, OSError, ValueError, http.client.HTTPException):
-            return None
+        links = area_links(v2(bridges[entry], AREA))
+        return [entity for entity, uid in candidates.items() if uid in links]
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(discover, bridges))
-    return {"entities": sorted(entity for group in results if group for entity in group),
-            "failed": results.count(None)}
+    results, issues = refresh_reads(bridges, discover)
+    return {"entities": sorted(entity for group in results.values() for entity in group),
+            "failed": len(issues), "issues": issues}
 
 
 def service_info(area: dict, service: str, resources: list) -> dict:
@@ -486,22 +599,86 @@ def sensor_problem(device: dict) -> str | None:
     return None
 
 
-def read_sensor(bridge: dict, target: dict) -> dict:
-    if target.get("area"):
-        return read_area(bridge, target)
-    sensors = request(bridge, "GET", "/sensors/")
+class MotionIdentityError(BridgeError):
+    """A physical service cannot be bound to exactly one registered device."""
+
+
+def physical_motion(bridge: dict, key: str, uid: str) -> tuple[dict, dict]:
+    """Require the registry, legacy address and both ownership links to agree."""
+    motions = v2(bridge, "motion")
+    matches = [m for m in motions if m.get("id_v1") == "/sensors/" + key or m.get("id") == uid]
+    if len(matches) != 1:
+        raise MotionIdentityError("Expected one registered Hue motion service.")
+    motion = matches[0]
+    owner = motion.get("owner")
+    if (motion.get("type") != "motion" or motion.get("id") != uid
+            or motion.get("id_v1") != "/sensors/" + key or not isinstance(owner, dict)
+            or owner.get("rtype") != "device" or not isinstance(owner.get("rid"), str)
+            or not re.fullmatch(RESOURCE_ID, owner["rid"])):
+        raise MotionIdentityError("The Hue motion service does not match the selected sensor.")
+    service = {"rtype": "motion", "rid": uid}
+    devices = [d for d in v2(bridge, "device") if d.get("id") == owner["rid"]
+               or (isinstance(d.get("services"), list) and service in d["services"])]
+    if (len(devices) != 1 or devices[0].get("type") != "device"
+            or devices[0].get("id") != owner["rid"]
+            or not isinstance(devices[0].get("services"), list)
+            or devices[0]["services"].count(service) != 1):
+        raise MotionIdentityError("Inconsistent Hue motion sensor ownership.")
+    return motion, devices[0]
+
+
+def physical_snapshot(bridge: dict, target: dict, api: str, *, sensors: dict | None = None) -> tuple[dict, str | None]:
+    """Keep the numeric dashboard ID and legacy metadata separate from the PUT target."""
+    if sensors is None:
+        sensors = request(bridge, "GET", "/sensors/")
     if not isinstance(sensors, dict):
         raise BridgeError("Unable to read sensors. Check bridge registration.")
-    key, device = matching_sensor(sensors, target["mac"])
+    key, device = matching_sensor(sensors, target["mac"], allow_missing_range=api == "auto")
     config = device["config"]
-    maximum, value = config["sensitivitymax"], config["sensitivity"]
+    maximum, value = config.get("sensitivitymax"), config.get("sensitivity")
+    pending = config.get("pending", [])
+    if not isinstance(pending, list):
+        raise BridgeError("Invalid pending configuration on the Hue sensor.")
+    status = "changing" if "sensitivity" in pending else "set"
+    rid = None
+    if api == "auto":
+        uid = registry_services().get((target["entry"], target["entity"]))
+        if not uid:
+            raise BridgeError("Check the registered Hue motion entity before using V2.")
+        motion, owner = physical_motion(bridge, key, uid)
+        product = owner.get("product_data", {})
+        if not isinstance(product, dict) or product.get("model_id", device.get("modelid")) != device.get("modelid"):
+            raise BridgeError("Inconsistent Hue sensor model.")
+        if "sensitivity" in motion:
+            feature = motion["sensitivity"]
+            if not isinstance(feature, dict) or feature.get("status") not in ("set", "changing"):
+                raise BridgeError("Missing or unknown V2 sensitivity status.")
+            limit, current = feature.get("sensitivity_max"), feature.get("sensitivity")
+            if (type(limit) is not int or limit not in LEVELS or type(current) is not int
+                    or not 0 <= current <= limit or (maximum is not None and maximum != limit)):
+                raise BridgeError("Unsupported or inconsistent V2 sensitivity range.")
+            # V1 and V2 are sampled separately. Either can still be pending.
+            if feature["status"] == "changing":
+                status = "changing"
+            if status == "set" and value is not None and current != value:
+                raise BridgeError("Hue sensitivity readings disagree. Refresh before retrying.")
+            rid, maximum, value = uid, limit, current
+    if maximum is None or value is None:
+        raise BridgeError("No supported sensitivity range on this sensor.")
     info = {field: device.get(field) for field in ("name", "productname", "modelid", "swversion", "state")}
     return {**info, "kind": "Physical", "config": config, "device_id": key, "source_entity": target["entity"],
-            "sensitivity": value, "sensitivitymax": maximum,
-            "level": LEVELS[maximum][value], "levels": LEVELS[maximum], "on": config.get("on")}
+            "sensitivity_api": "v2" if rid else "v1", "sensitivity_status": status,
+            "sensitivity": value, "sensitivitymax": maximum, "writable": status == "set",
+            "level": LEVELS[maximum][value], "levels": LEVELS[maximum], "on": config.get("on")}, rid
 
 
-def matching_sensor(sensors: dict, address: str) -> tuple[str, dict]:
+def read_sensor(bridge: dict, target: dict, api: str = "auto") -> dict:
+    if target.get("area"):
+        return read_area(bridge, target)
+    return physical_snapshot(bridge, target, api)[0]
+
+
+def matching_sensor(sensors: dict, address: str, *, allow_missing_range: bool = False) -> tuple[str, dict]:
     # Temperature and light resources share the physical sensor's Zigbee address.
     matches = [
         (key, device) for key, device in sensors.items()
@@ -512,6 +689,9 @@ def matching_sensor(sensors: dict, address: str) -> tuple[str, dict]:
         raise BridgeError("Expected one matching motion sensor. Check the bridge and sensor.")
     key, device = matches[0]
     problem = sensor_problem(device)
+    if (allow_missing_range and problem == "unsupported_range"
+            and not {"sensitivity", "sensitivitymax"}.intersection(device["config"])):
+        return key, device
     if problem:
         raise BridgeError({
             "missing_config": "Missing motion configuration.",
@@ -576,15 +756,14 @@ def schedule_source(bridge, target):
         sensors = request(bridge, "GET", "/sensors/")
         if not isinstance(sensors, dict):
             raise BridgeError("Sensor list unavailable.")
-        key, _ = matching_sensor(sensors, target["mac"])
-        motion = single_resource([m for m in v2(bridge, "motion")
-                                  if m.get("id_v1") == "/sensors/" + key], "motion service")
+        key, _ = matching_sensor(sensors, target["mac"], allow_missing_range=True)
+        try:
+            motion, device = physical_motion(bridge, key, uid)
+        except MotionIdentityError as error:
+            raise ScheduleError(str(error)) from error
         service = reference("motion", uid)
-        schedule_require(motion.get("type") == "motion" and motion.get("id") == uid)
-        source = reference("device", motion["owner"]["rid"])
+        source = reference("device", device["id"])
         schedule_require(motion["owner"] == source)
-        device = resolve_resource(v2(bridge, "device"), source)
-        schedule_require(device["services"].count(service) == 1, "Inconsistent device ownership.")
         info = {"kind": "Physical"}
     schedule_require(type(motion.get("enabled")) is bool)
     info["service_enabled"] = motion["enabled"]
@@ -755,16 +934,37 @@ def registration_candidates(encoded: str) -> list:
         raise BridgeError("No Hue motion sensors found. Check the Hue integration and refresh.")
     for item in candidates:
         if (not isinstance(item, dict)
-                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", str(item.get("entry") or ""))
-                or not re.fullmatch(r"[0-9a-fA-F]{16}", str(item.get("bridge_id")))
-                or not (("entity" not in item and re.fullmatch(ZIGBEE_ADDRESS, str(item.get("mac"))))
-                        or ("mac" not in item and re.fullmatch(r"binary_sensor\.[a-z0-9_]+",
-                                                               str(item.get("entity")))))):
+                or not isinstance(item.get("entry"), str)
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", item["entry"])
+                or not isinstance(item.get("bridge_id"), str)
+                or not re.fullmatch(r"[0-9a-fA-F]{16}", item["bridge_id"])
+                or not ("mac" in item or "entity" in item)
+                or ("mac" in item and not re.fullmatch(ZIGBEE_ADDRESS, str(item["mac"])))
+                or ("entity" in item and not re.fullmatch(r"binary_sensor\.[a-z0-9_]+", str(item["entity"])))):
             raise BridgeError("Invalid Hue device information. Refresh the sensor list.")
     return candidates
 
 
-def register(bridges: dict, candidates: list, address: str, renew: str | None) -> dict:
+def registration_matches(bridges: dict, candidates: list, identity: str) -> list:
+    """A migrated parent can advertise both its saved hardware ID and a previous ID."""
+    matches = []
+    for item in candidates:
+        if item["bridge_id"].lower() != identity:
+            continue
+        saved = bridges.get(item["entry"], {}).get("bridge_id")
+        # Ignore an alias only when this very same target also advertises its saved ID.
+        if (isinstance(saved, str) and re.fullmatch("[0-9a-f]{16}", saved) and saved != identity
+                and any(other["entry"] == item["entry"] and other["bridge_id"].lower() == saved
+                        and other.get("mac") == item.get("mac") and other.get("entity") == item.get("entity")
+                        for other in candidates)):
+            continue
+        matches.append(item)
+    if len({item["entry"] for item in matches}) != 1:
+        raise BridgeError("Expected one Hue integration entry for this IP with a motion sensor or area.")
+    return matches
+
+
+def register(bridges: dict, candidates: list, address: str, renew: str | None, api: str = "auto") -> dict:
     """Add only by default. A renewal must name the same saved bridge as the identified entry."""
     if renew is not None:
         renew = renew.replace("Hue Bridge ", "Hue Hub ", 1)
@@ -782,11 +982,8 @@ def register(bridges: dict, candidates: list, address: str, renew: str | None) -
     if not isinstance(identity, str) or not re.fullmatch(r"[0-9a-fA-F]{16}", identity):
         raise BridgeError("Cannot identify a Hue Bridge at this IP. Check the address.")
     identity = identity.lower()
-    matches = [item for item in candidates if item["bridge_id"].lower() == identity]
-    entries = {item["entry"] for item in matches}
-    if len(entries) != 1:
-        raise BridgeError("Expected one Hue integration entry for this IP with a motion sensor or area.")
-    entry = entries.pop()
+    matches = registration_matches(bridges, candidates, identity)
+    entry = matches[0]["entry"]
     previous = bridges.get(entry)
     if renew:
         if not previous or previous["name"] != renew:
@@ -798,6 +995,11 @@ def register(bridges: dict, candidates: list, address: str, renew: str | None) -
         raise BridgeError("This bridge is already registered under another Hue entry.")
     if previous and previous.get("bridge_id", identity) != identity:
         raise BridgeError("The physical bridge changed. Check the saved registration before continuing.")
+    if api == "auto" and any("entity" in item and "mac" in item for item in matches):
+        registry = registry_services()
+        matches = [item for item in matches if "entity" in item and registry.get((entry, item["entity"]))]
+        if not matches:
+            raise BridgeError("Check native Hue entity discovery before registering the bridge.")
 
     if previous:
         name = previous["name"]
@@ -818,25 +1020,29 @@ def register(bridges: dict, candidates: list, address: str, renew: str | None) -
     if not isinstance(success, dict) or not isinstance(success.get("username"), str) or not success["username"]:
         raise BridgeError("Press the bridge link button and register again.")
     bridge["user"] = success["username"]
-    verify_registration(bridge, matches)
+    verify_registration(bridge, matches, api)
     updated = {**bridges, entry: bridge}
     commit_bridges(bridges, updated)
     return {"name": display_names(updated)[entry], "renewed": bool(renew)}
 
 
-def verify_registration(bridge: dict, matches: list) -> None:
-    physical = [item["mac"] for item in matches if "mac" in item]
+def verify_registration(bridge: dict, matches: list, api: str) -> None:
+    physical = [item for item in matches if "mac" in item]
     if physical:
         sensors = request(bridge, "GET", "/sensors/")
         if not isinstance(sensors, dict):
             raise BridgeError("Unable to verify the new key. Previous registrations are unchanged.")
-        for mac in physical:
+        for item in physical:
             try:
-                matching_sensor(sensors, mac)
+                if api == "auto" and "entity" in item:
+                    physical_snapshot(bridge, item, api, sensors=sensors)
+                else:
+                    # Preserve explicit V1 mode and older MAC-only CLI candidates.
+                    matching_sensor(sensors, item["mac"])
                 return
             except BridgeError:
                 continue
-    virtual = [item for item in matches if "entity" in item]
+    virtual = [item for item in matches if "mac" not in item]
     if virtual:
         registry = registry_services()
         links = area_links(v2(bridge, AREA))
@@ -849,25 +1055,46 @@ def verify_registration(bridge: dict, matches: list) -> None:
     raise BridgeError("No readable motion sensor or area matched. Previous registrations are unchanged.")
 
 
-def set_sensitivity(bridge: dict, target: dict, level: str) -> dict:
+def sensitivity_revision(target: dict, sensor: dict, rid: str | None, value: int) -> str:
+    """Bind later GETs to the original service, range and requested level."""
+    fields = [target["entry"], target["entity"], target["mac"], sensor["device_id"],
+              sensor["modelid"], rid, sensor["sensitivitymax"], value]
+    return hashlib.sha256(json.dumps(fields).encode()).hexdigest()
+
+
+def verify_sensitivity(bridge: dict, target: dict, api: str, revision: str) -> dict:
+    sensor, rid = physical_snapshot(bridge, target, api)
+    if sensitivity_revision(target, sensor, rid, sensor["sensitivity"]) != revision:
+        raise BridgeError("Sensor or sensitivity changed. Check Hue and refresh before retrying.")
+    if sensor["sensitivity_status"] == "changing":
+        sensor["verification"] = revision
+    return sensor
+
+
+def set_sensitivity(bridge: dict, target: dict, level: str, api: str = "auto") -> dict:
     if target.get("area"):
         return set_area_sensitivity(bridge, target, level)
-    sensor = read_sensor(bridge, target)
+    sensor, rid = physical_snapshot(bridge, target, api)
+    if not sensor["writable"]:
+        raise BridgeError("Sensitivity is still changing. Wait and refresh before applying another level.")
     levels = [label.lower() for label in sensor["levels"]]
     if level.lower() not in levels:
         raise BridgeError("This level is not supported by the selected sensor.")
     value = levels.index(level.lower())
     if sensor["sensitivity"] == value:
         return sensor
-    path = f"/sensors/{sensor['device_id']}/config"
-    result = request(bridge, "PUT", path, {"sensitivity": value})
-    if (not isinstance(result, list) or len(result) != 1
-            or result[0] != {"success": {path + "/sensitivity": value}}):
+    revision = sensitivity_revision(target, sensor, rid, value)
+    # Choose the endpoint once. A failed response may still mean Hue applied the write.
+    if rid:
+        ack = v2(bridge, "motion/" + rid, {"sensitivity": {"sensitivity": value}})
+        confirmed = len(ack) == 1 and ack[0].get("rid") == rid and ack[0].get("rtype") == "motion"
+    else:
+        path = f"/sensors/{sensor['device_id']}/config"
+        result = request(bridge, "PUT", path, {"sensitivity": value})
+        confirmed = result == [{"success": {path + "/sensitivity": value}}]
+    if not confirmed:
         raise BridgeError("Bridge did not confirm the requested sensitivity. Refresh before retrying.")
-    updated = read_sensor(bridge, target)
-    if updated["device_id"] != sensor["device_id"] or updated["sensitivity"] != value:
-        raise BridgeError("Change not yet confirmed. Refresh before retrying.")
-    return updated
+    return verify_sensitivity(bridge, target, api, revision)
 
 
 def diagnostic_value(value: object, pattern: str) -> str:
@@ -961,7 +1188,8 @@ def main(argv: list[str] | None = None) -> int:
     actions = parser.add_mutually_exclusive_group(required=True)
     actions.add_argument("--diagnose", action="store_true",
                          help="Check all registered bridges over HTTPS without changing settings")
-    actions.add_argument("--refresh-names", action="store_true", help="Cache Hue Bridge names using HTTPS GET")
+    actions.add_argument("--sync-ips", action="store_true", help="Save only verified Hue integration address changes")
+    actions.add_argument("--refresh-names", action="store_true", help="Sync verified IPs and cache Hue Bridge names")
     actions.add_argument("--rename", action="store_true", help="Save a local alias or resume using the Hue name")
     actions.add_argument("--remove", action="store_true", help="Forget a local bridge with a confirmed target")
     actions.add_argument("--list", action="store_true", help="List registered bridges without keys")
@@ -973,6 +1201,9 @@ def main(argv: list[str] | None = None) -> int:
     actions.add_argument("--set-timeslot", action="store_true",
                          help="Verify and change one existing start using slot, revision and start_time")
     actions.add_argument("--set", metavar="LEVEL", help="Write a supported level and verify it")
+    actions.add_argument("--verify-set", action="store_true", help="Check a pending physical change with GETs only")
+    parser.add_argument("--physical-api", choices=("auto", "v1"), default="auto",
+                        help="Prefer V2 or explicitly use legacy V1 for physical sensitivity")
     args = parser.parse_args(argv)
     if args.renew is not None and args.register is None:
         parser.error("--renew requires --register")
@@ -987,11 +1218,13 @@ def main(argv: list[str] | None = None) -> int:
             result = discover_areas(bridges)
         elif args.remove:
             result = remove_bridge(bridges, args.target_b64 or "")
+        elif args.sync_ips:
+            _, result = sync_ips(bridges)
         elif args.refresh_names or args.rename:
             result = update_names(bridges, (args.target_b64 or "") if args.rename else None)
         elif args.register is not None:
             candidates = registration_candidates(args.target_b64 or "")
-            result = register(bridges, candidates, args.register, args.renew)
+            result = register(bridges, candidates, args.register, args.renew, args.physical_api)
         else:
             target = parse_target(args.target_b64 or "")
             if args.read_schedule or args.set_timeslot:
@@ -1008,11 +1241,20 @@ def main(argv: list[str] | None = None) -> int:
                 result = set_timeslot(bridge, target) if args.set_timeslot else read_schedule(bridge, target)
                 result.update(source_entity=entity, hub=display_names(bridges)[target["entry"]])
             elif args.read:
-                result = read_sensor(bridge, target)
+                result = read_sensor(bridge, target, args.physical_api)
                 result["hub"] = display_names(bridges)[target["entry"]]
             else:
-                updated = set_sensitivity(bridge, target, args.set)
-                result = {"sensitivity": updated["sensitivity"], "level": updated["level"]}
+                if args.verify_set:
+                    revision = target.get("verification")
+                    if target.get("area") or not isinstance(revision, str) or not re.fullmatch("[0-9a-f]{64}", revision):
+                        raise BridgeError("Missing or invalid physical sensitivity verification.")
+                    updated = verify_sensitivity(bridge, target, args.physical_api, revision)
+                else:
+                    updated = set_sensitivity(bridge, target, args.set, args.physical_api)
+                result = {"sensitivity": updated["sensitivity"], "level": updated["level"],
+                          "status": updated.get("sensitivity_status", "set")}
+                if "verification" in updated:
+                    result["verification"] = updated["verification"]
         print(json.dumps(result, separators=(",", ":")))
         return 0
     except ScheduleError as error:

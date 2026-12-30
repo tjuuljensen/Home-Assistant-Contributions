@@ -6,13 +6,18 @@
 # Read Hue time slots with script.hue_motion_sensor_get_schedule.
 # Apply or script.hue_motion_sensor_set_timeslot edits one existing fixed start.
 # Registration creates a bridge user and a private file under /config/data.
-# Only explicit write actions change sensitivity. Refresh caches names locally.
+# Refresh caches names locally. Every five minutes and at refresh, follow
+# verified address changes from the same Philips Hue integration entry.
 # Requires the Hue integration and /config/utils/hue-motion-sensor-hub-data.py.
 # No other package, custom template or custom card is required.
 # Setup, upgrade and rollback: hue_motion_sensor_sensitivity.README.md
 # Author: Torsten Juul-Jensen
 #
 # Changelog
+# Unreleased: Check writability for both physical sensors and MotionAware areas.
+# 3.1.0 (2026-12-29) Update verified bridge IPs without renewing credentials.
+# 3.0.1 (2026-12-29) Report failed bridges and guide users through IP changes.
+# 3.0.0 (2026-12-29) Prefer physical V2 sensitivity and confirm pending changes with GETs.
 # 2.7.0 (2026-12-27) Stage and verify fixed start times for physical and MotionAware schedules.
 # 2.6.0 (2026-12-27) Read physical and MotionAware schedules independently of sensitivity.
 # 2.5.0 (2026-12-21) Discover MotionAware areas and verify one service change at a time.
@@ -106,6 +111,7 @@ shell_command:
   hue_motion_sensor_discover_areas: python3 /config/utils/hue-motion-sensor-hub-data.py --areas
   hue_motion_sensor_diagnose: python3 /config/utils/hue-motion-sensor-hub-data.py --diagnose
   hue_motion_sensor_list_hubs: python3 /config/utils/hue-motion-sensor-hub-data.py --list
+  hue_motion_sensor_sync_ips: python3 /config/utils/hue-motion-sensor-hub-data.py --sync-ips
   hue_motion_sensor_refresh_bridge_names: >-
     python3 /config/utils/hue-motion-sensor-hub-data.py
     {% if name_edit is mapping %}
@@ -117,23 +123,26 @@ shell_command:
     python3 /config/utils/hue-motion-sensor-hub-data.py
     --remove --target-b64 '{{ removal | to_json | base64_encode }}'
   hue_hub_register_user: >-
-    python3 /config/utils/hue-motion-sensor-hub-data.py
+    python3 /config/utils/hue-motion-sensor-hub-data.py --physical-api auto
     --target-b64 '{{ motion_target | to_json | base64_encode }}'
     --register '{{ address if address is match("^[0-9.]{7,15}$") else "invalid" }}'
     {% if renew_hub | default('') %}
     --renew '{{ renew_hub if renew_hub is string and renew_hub is match("^Hue (Bridge|Hub) [1-9][0-9]*$") else "invalid" }}'
     {% endif %}
   set_hue_motion_sensor_sensitivity: >-
-    python3 /config/utils/hue-motion-sensor-hub-data.py
+    python3 /config/utils/hue-motion-sensor-hub-data.py --physical-api auto
     --target-b64 '{{ motion_target | to_json | base64_encode }}'
     --set '{{ level if level in ["very low", "low", "medium", "high", "very high"] else "invalid" }}'
+  hue_motion_sensor_verify_sensitivity: >-
+    python3 /config/utils/hue-motion-sensor-hub-data.py --physical-api auto
+    --verify-set --target-b64 '{{ motion_target | to_json | base64_encode }}'
 
 command_line:
   - sensor:
       name: Hue Motion Sensor Hub Data
       unique_id: hue_motion_sensor_hub_data
       command: >-
-        python3 /config/utils/hue-motion-sensor-hub-data.py --read
+        python3 /config/utils/hue-motion-sensor-hub-data.py --physical-api auto --read
         {% set entity = states('input_select.motion_sensor_entities') %}
         {% set links = device_attr(entity, 'connections') or [] %}
         {% set addresses = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
@@ -162,6 +171,8 @@ command_line:
         - state
         - sensitivity
         - sensitivitymax
+        - sensitivity_api
+        - sensitivity_status
         - 'on'
 
 template:
@@ -392,8 +403,24 @@ automation:
         event: start
       - trigger: event
         event_type: event_template_reloaded
+      - trigger: time_pattern
+        minutes: "/5"
+        id: check_addresses
     actions:
-      - action: script.hue_motion_sensors_fill_hue_sensor_input_select
+      - if: "{{ trigger is defined and trigger.id | default('') == 'check_addresses' }}"
+        then:
+          - action: shell_command.hue_motion_sensor_sync_ips
+            response_variable: sync_result
+          - variables:
+              synced: "{{ sync_result.stdout | from_json({}) if sync_result.returncode == 0 else {} }}"
+          # Leave selectors and staged edits alone on routine checks and failed verification.
+          - condition: template
+            value_template: "{{ synced is mapping and synced.get('previous_ips', []) | count > 0 }}"
+          - action: script.hue_motion_sensors_fill_hue_sensor_input_select
+            data:
+              previous_ips: "{{ synced.previous_ips }}"
+        else:
+          - action: script.hue_motion_sensors_fill_hue_sensor_input_select
     mode: single
 
   - id: hue_motion_sensor_refresh_hub_selection
@@ -634,7 +661,7 @@ script:
               {%- if saved[0].number is defined %} ({{ saved[0].number }}, {{ 'local' if saved[0].custom else 'Hue' }})
               {%- endif %}
             {% elif not address or address in ['unknown', 'unavailable'] %}Enter a bridge IP
-            {% else %}Press the bridge button, then select Register bridge
+            {% else %}New bridge? Press the bridge button, then select Register bridge. Changed IP? Refresh sensors and settings.
             {% endif %}
     mode: queued
     icon: mdi:hub-outline
@@ -772,24 +799,21 @@ script:
               value: ""
       - action: script.hue_motion_sensor_set_active_hub_credentials
         data:
-          recall: true
-      - if: "{{ refreshed.failed > 0 }}"
-        then:
-          - action: persistent_notification.create
-            data:
-              title: Hue Bridge names
-              notification_id: hue_motion_sensor_bridge_names
-              message: >-
-                Could not read {{ refreshed.failed }} bridge name(s). Kept the last
-                known Hue names or numbered labels. Check connectivity and refresh.
-        else:
-          - action: persistent_notification.dismiss
-            data:
-              notification_id: hue_motion_sensor_bridge_names
+          recall: "{{ previous_ips is not defined or states('input_text.hue_hub_ip') in previous_ips }}"
       - action: shell_command.hue_motion_sensor_discover_areas
         response_variable: discovery
+        continue_on_error: true
       - variables:
-          areas: "{{ discovery.stdout | from_json({}) if discovery.returncode == 0 else {} }}"
+          areas: >-
+            {% set result = discovery.stdout | from_json({}) if discovery is mapping
+               and discovery.get('returncode') == 0 and discovery.get('stdout') is string else {} %}
+            {{ result if result is mapping else {} }}
+          area_failed: "{{ areas.get('failed', 1) > 0 }}"
+          # A single outage can fail both reads. Report each affected bridge once.
+          issues: >-
+            {% set names = refreshed.get('issues', []) %}
+            {% set blocked = names | selectattr('verification', 'defined') | list %}
+            {{ (blocked + areas.get('issues', []) + names) | unique(attribute='number') | list }}
           previous: "{{ states('input_select.motion_sensor_entities') }}"
           sensors: >-
             {% set hue = integration_entities('hue') %}
@@ -806,17 +830,69 @@ script:
               {% endif %}
             {% endfor %}
             {{ ns.ids | sort }}
-      - if: "{{ areas.get('failed', 1) > 0 }}"
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: "{{ 'hue_motion_sensor_bridge_names' if area_failed else 'hue_motion_area_discovery' }}"
+      - if: "{{ area_failed or refreshed.failed > 0 }}"
         then:
           - action: persistent_notification.create
             data:
-              notification_id: hue_motion_area_discovery
-              title: Hue MotionAware discovery incomplete
-              message: Check bridge connectivity and entity registry access, then refresh sensors and settings.
+              notification_id: "{{ 'hue_motion_area_discovery' if area_failed else 'hue_motion_sensor_bridge_names' }}"
+              title: >-
+                {% if issues | selectattr('integration_ip', 'defined') | list %}
+                  Hue Bridge IP mismatch
+                {% elif areas.get('registry_error') %}
+                  Hue MotionAware cannot read the entity registry
+                {% elif area_failed %}
+                  Hue MotionAware discovery incomplete
+                {% else %}
+                  Hue Bridge name refresh failed
+                {% endif %}
+              message: |-
+                {% if areas.get('registry_error') %}
+                Check that the helper can read `/config/.storage/core.entity_registry` and that the file contains valid JSON.
+
+                {% elif area_failed and not areas.get('issues') %}
+                MotionAware discovery returned no usable details. Check the installed helper and the logs for `shell_command.hue_motion_sensor_discover_areas`.
+
+                {% endif %}
+                {% for issue in issues %}
+                {% set names = hubs | selectattr('ip', 'eq', issue.ip) | map(attribute='name') | list %}
+                **{{ issue.number }}**{% if names and names[0] != issue.number %} (`{{ names[0] | replace('`', '') }}`){% endif %} at `{{ issue.ip }}` (saved IP).
+
+                {% if issue.verification is defined %}
+                Could not verify `{{ issue.integration_ip }}` from the Philips Hue integration. {{ issue.error }} Kept the saved IP. Automatic checks retry every five minutes.
+                {% else %}
+                {{ issue.error }}
+                {% if issue.integration_ip is defined %}
+                The Philips Hue integration lists `{{ issue.integration_ip }}`. Refresh to verify the new IP.
+                {% endif %}
+                {% endif %}
+                {% if issue.access_error %}
+
+                An IP change alone needs no renewal. Renew only for a confirmed certificate change, revoked key or missing saved hardware ID on the same bridge.
+
+                1. In **Saved bridges**, select the bridge and enter its verified **Bridge IP** (`input_text.hue_hub_ip`).
+                2. Press its link button.
+                3. In **Developer tools > Actions**, run this in YAML mode.
+
+                ```yaml
+                action: script.hue_motion_sensor_register_hub_user
+                data:
+                  renew_hub: {{ issue.number }}
+                ```
+                {% endif %}
+
+                {% endfor %}
+                {% if refreshed.failed > 0 and not area_failed and not refreshed.get('issues') %}
+                Some bridge names could not be read. The previous labels were kept.
+
+                {% endif %}
+                After the fix, run **Refresh sensors and settings**.
         else:
           - action: persistent_notification.dismiss
             data:
-              notification_id: hue_motion_area_discovery
+              notification_id: hue_motion_sensor_bridge_names
       - action: input_select.set_options
         target:
           entity_id: input_select.motion_sensor_entities
@@ -825,12 +901,14 @@ script:
       # A changed selection already triggers the read automation.
       - if: "{{ previous == states('input_select.motion_sensor_entities') }}"
         then:
-          - action: script.turn_on
-            target:
-              entity_id: script.hue_motion_sensor_refresh_schedule
+          - if: "{{ previous_ips is not defined or is_state('input_text.hue_motion_schedule_edit', '') }}"
+            then:
+              - action: script.turn_on
+                target:
+                  entity_id: script.hue_motion_sensor_refresh_schedule
           - action: script.hue_motion_sensor_refresh_selection
             data:
-              preserve_edit: "{{ name_edit is defined or refreshed.removed is defined }}"
+              preserve_edit: "{{ previous_ips is defined or name_edit is defined or refreshed.removed is defined }}"
     mode: queued
     icon: mdi:playlist-plus
 
@@ -919,8 +997,8 @@ script:
               {% set macs = links | selectattr('0', 'eq', 'zigbee') | map(attribute='1') | list %}
               {# A migrated bridge can retain an earlier bridge ID. Verify against the entered IP. #}
               {% for bridge in bridges if entry and macs | count <= 1 %}
-                {% set row = dict(entry=entry, bridge_id=bridge) %}
-                {% set ns.rows = ns.rows + [dict(row, mac=macs[0]) if macs else dict(row, entity=entity)] %}
+                {% set row = dict(entry=entry, bridge_id=bridge, entity=entity) %}
+                {% set ns.rows = ns.rows + [dict(row, mac=macs[0]) if macs else row] %}
               {% endfor %}
             {% endfor %}
             {{ ns.rows }}
@@ -1014,12 +1092,49 @@ script:
           motion_target: "{{ target_data }}"
           level: "{{ sensitivity | trim | lower }}"
         response_variable: result
-      - if: "{{ result.returncode != 0 }}"
+        continue_on_error: true
+      - variables:
+          confirmation: >-
+            {{ result.stdout | from_json({}) if result is defined and result.returncode | default(1) == 0
+               and result.stdout is string else {} }}
+      # Hue can report the requested number for over a minute before confirming it.
+      - if: >-
+          {{ confirmation is mapping and confirmation.get('status') == 'changing'
+             and confirmation.get('verification') is string and 'mac' in target_data }}
+        then:
+          - variables:
+              check_target: "{{ dict(target_data, verification=confirmation.verification) }}"
+          - if: "{{ entity == states('input_select.motion_sensor_entities') }}"
+            then:
+              - action: script.hue_motion_sensor_refresh_selection
+                data:
+                  preserve_edit: true
+                continue_on_error: true
+          - repeat:
+              sequence:
+                - delay:
+                    seconds: 5
+                - action: shell_command.hue_motion_sensor_verify_sensitivity
+                  data:
+                    motion_target: "{{ check_target }}"
+                  response_variable: check_result
+                  continue_on_error: true
+                - variables:
+                    confirmation: >-
+                      {{ check_result.stdout | from_json({}) if check_result is defined
+                         and check_result.returncode | default(1) == 0 and check_result.stdout is string else {} }}
+              until: >-
+                {{ repeat.index >= 30 or confirmation is not mapping or confirmation.get('status') != 'changing' }}
+      - if: >-
+          {{ confirmation is not mapping or confirmation.get('status') != 'set'
+             or confirmation.get('level', '') | lower != sensitivity | trim | lower }}
         then:
           - action: persistent_notification.create
             data:
-              title: Hue sensitivity change failed
-              message: "{{ result.stderr or 'Check the Python helper installation.' }}"
+              title: Hue sensitivity change unconfirmed
+              message: >-
+                {{ entity }}. {{ result.stderr if result is defined and result.stderr | default('')
+                   else 'Check the level in Hue and refresh before retrying. The change may still be pending.' }}
               notification_id: hue_motion_sensor_write_error
           - stop: Hue sensitivity could not be verified. Check notifications.
             error: true
@@ -1046,11 +1161,11 @@ script:
           reading: "{{ state_attr(sensor, service) or {} }}"
       - if: >-
           {{ not has_value(sensor) or state_attr(sensor, 'source_entity') != selected
-             or service not in controls
+             or service not in controls or state_attr(sensor, 'writable') is not true
              or (service == 'physical' and (state_attr(sensor, 'kind') != 'Physical'
                  or level not in (state_attr(sensor, 'levels') or [])))
              or (service != 'physical' and (state_attr(sensor, 'kind') != 'MotionAware'
-                 or not state_attr(sensor, 'writable') or level not in reading.get('levels', [])))
+                 or level not in reading.get('levels', [])))
              or is_state('script.hue_motion_sensor_refresh_selection', 'on') }}
         then:
           - stop: Refresh the selected sensor and choose a supported level first.

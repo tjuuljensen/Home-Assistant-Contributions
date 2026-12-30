@@ -1,8 +1,11 @@
 # Hue motion sensor sensitivity and schedules
 
-**Version 2.7.0** lets you [edit a schedule start time](#edit-a-schedule-start-time)
-for a physical motion sensor or MotionAware area. Select an existing
-slot, choose a time and confirm the change. Hue still runs the schedule.
+**Version 3.1.0** follows [verified bridge IP changes](#if-a-bridge-changes-ip)
+without pairing again. It uses the local Hue V2 API for physical sensor sensitivity
+when available. It keeps [V1 compatibility](#bridge-data-reader) and checks
+that a pending sensitivity change has taken effect. You can also
+[edit an existing schedule start time](#edit-a-schedule-start-time).
+Hue still runs the schedule.
 
 You can adjust the sensitivity of a physical Hue motion sensor or a
 [MotionAware area](#adjust-a-motionaware-area) from a Home Assistant dashboard
@@ -39,8 +42,8 @@ app confirmed sensitivity changes for both indoor sensor models.
 | Physical sensor schedules | Six sensors without schedules identified on Bridge Pro. Simulated schedules passed start-time and recovery checks. | Verify a configured physical schedule and restore a time change on hardware |
 | MotionAware schedules | The 2.7.0 helper changed a start by minute and hour on Bridge Pro. The deployed Apply action also moved a start by one minute and restored the full schedule with convenience detection off. | Visual confirmation dialog, editing again in the Hue app and a disabled schedule on hardware |
 | Hue Bridge Pro (BSB003) | Fresh registration, six physical sensors and four MotionAware areas read. Physical sensor sensitivity changed and restored. Firmware `2071675010`, API `1.78.0`. | Registration on a bridge with MotionAware areas only |
-| Hue indoor motion sensor (SML001) | Three levels on four sensors. Reads and writes verified for this model. | None for basic sensitivity control |
-| Hue indoor motion sensor (SML003) | Five levels on two sensors. Reads and writes verified for this model. | None for basic sensitivity control |
+| Hue indoor motion sensor (SML001) | Three levels on four sensors. On Bridge Pro, direct V2 change from 1 to 2 and back verified on one sensor. | V2 writes on the square bridge |
+| Hue indoor motion sensor (SML003) | Five levels on two sensors. On Bridge Pro, direct V2 change from 2 to 3 and back verified on one sensor. | V2 writes on the square bridge |
 | Hue outdoor motion sensor (SML002) | Untested with this package | Discovery, reading and changing sensitivity |
 | Hue outdoor motion sensor (SML004) | Untested with this package | Discovery, reading and changing sensitivity |
 | [Hue MotionAware areas](https://www.philips-hue.com/en-us/support/article/motionawaretm--transform-your-hue-lights-into-motion-sensors/000011) | Four areas matched to Home Assistant. All eight service levels readable, each with a maximum of 4. Independent changes and restoration verified with both services enabled. Changes also confirmed visually in the Hue app. | Dashboard button interaction |
@@ -61,10 +64,10 @@ level stayed unchanged during each convenience adjustment.
   sensor for each device or area appears in Home Assistant. ZHA and
   Zigbee2MQTT devices are outside this package's scope.
 - For MotionAware, set up the area in the Hue app on a Bridge Pro first.
-  MotionAware and schedule reads use `/config/.storage/core.entity_registry`
+  V2 sensor, MotionAware and schedule reads use `/config/.storage/core.entity_registry`
   to match the entity to a local Hue v2 service. The helper never edits it.
-- Physical sensitivity uses the local Hue v1 HTTPS API, a `ZLLPresence` resource
-  with the matching Zigbee address, and a `sensitivitymax` of 2 or 4.
+- Physical sensors require a local V1 `ZLLPresence` resource with a matching
+  Zigbee address. The supported sensitivity maximum is 2 or 4.
   Registration matches the 16-digit Hue ID from `GET /api/config` to the
   parent bridge of a motion sensor in Home Assistant.
   The API version and the bridge hardware generation are separate.
@@ -95,7 +98,7 @@ entity ID below. The result should be true. The check does not contact the bridg
 1. Enable [packages](https://www.home-assistant.io/docs/configuration/packages/)
    in `configuration.yaml`. For example, add `packages: !include_dir_named packages`
    under the existing `homeassistant:` key if you use that directory layout.
-2. Install the version 2.7.0 YAML package and Python helper together.
+2. Install the version 3.1.0 YAML package and Python helper together.
 
    | File | Destination |
    | --- | --- |
@@ -116,6 +119,9 @@ entity ID below. The result should be true. The check does not contact the bridg
 Each bridge must already be in the Philips Hue integration and have at least
 one readable physical motion sensor or MotionAware area. Skip registration
 for an already saved bridge. Use **Refresh sensors and settings** instead.
+When adding another bridge, first pair the sensor in Hue and note its
+settings. Add the bridge to Home Assistant and check the motion entity
+belongs to that bridge before using the package registration button.
 
 1. Enter the first bridge's IP in **Bridge IP** and finish editing the field.
 2. Press the physical button on that bridge, then run **Register bridge**.
@@ -140,8 +146,11 @@ The sensitivity screenshots use **Hue Hub 1** as a [local name](#rename-a-saved-
 for **Hue Bridge 1**. Both names refer to the same registration.
 
 The IP is a setup field. Typing in it cannot change the saved address or key.
-The helper checks the bridge ID before pairing. It verifies a matching physical
-sensor or MotionAware area on that bridge before saving. An existing bridge, ambiguous match or
+The helper checks the bridge ID before pairing. A migrated bridge can still
+advertise an older ID. The helper ignores that alias only if the same
+target also advertises its saved hardware ID. In automatic mode, the package
+checks the registered motion entity and verifies its V2 device ownership
+or MotionAware area before saving. An existing bridge, ambiguous match or
 failed verification leaves the saved registrations unchanged. Check the
 notification for the reason. A failed verification after the button press
 can leave a new application user on the bridge.
@@ -238,10 +247,12 @@ separately. The diagnostic can only check bridges already saved by this package.
 
 - Each bridge has a separate result, in registration order. Check the bridge
   model, firmware, API version, HTTPS and authentication status first.
-- Compare `sensitivity_readable` with `motion_sensors`. The report counts
+- Compare `sensitivity_readable` with `motion_sensors`. This V1 check counts
   physical motion resources by model and lists ranges that passed the checks.
   `0-2` means three levels and `0-4` means five. The check cannot verify
-  the mapping to a particular Home Assistant entity.
+  the mapping to a particular Home Assistant entity. For V2, select a
+  sensor and check `sensitivity_api` and `sensitivity_status` on
+  `sensor.hue_motion_sensor_hub_data`.
 - `issues` counts offline sensors, missing configuration, unsupported or
   incomplete ranges, invalid identifiers and duplicate addresses. Each
   affected resource counts once. An empty sensor list means no physical
@@ -350,6 +361,11 @@ cards:
       {% endfor %}
       {% if not state_attr(data, 'writable') or not has_value(state_attr(data, 'source_entity')) %}
       Read only. Check the motion entity, area health and both services in Hue, then refresh.
+      {% endif %}
+      {% else %}
+      Sensitivity via {{ state_attr(data, 'sensitivity_api') | upper }} · {{ state_attr(data, 'sensitivity_status') }}
+      {% if state_attr(data, 'sensitivity_status') == 'changing' %}
+      Wait for the sensor to finish applying the change before trying again.
       {% endif %}
       {% endif %}
       {% endif %}
@@ -660,18 +676,72 @@ the area's ID as its state and reports `health`, `on`, `writable`, `convenience`
 and `security` as attributes. Each service has its own level and status.
 
 Physical sensors match by Zigbee address. Names can change or repeat.
+Automatic mode checks the registered Home Assistant motion service against
+the V1 sensor ID and the owning V2 device. It uses V2 for sensitivity
+unless the matched service omits that feature. In that case it uses V1.
+An invalid response, a conflicting identity or a failed write stops the
+operation. The helper never repeats a write through another API.
+
+If a legacy bridge cannot supply V2 motion services, change all four
+`--physical-api auto` arguments in the package to `--physical-api v1`,
+check configuration and restart Core. This applies to physical sensitivity
+on all registered bridges. It leaves MotionAware and schedules on V2.
+Restore `auto` in all four places to resume V2 discovery.
+
 The dashboard sensor keeps its bridge-local numeric ID as its state and
 reports the selected entity, bridge label, current level, supported levels,
-model, firmware, configuration and motion state as attributes.
+model, firmware, configuration and motion state as attributes. For physical
+sensors, `sensitivity_api` identifies the selected API. A status of
+`changing` means the displayed value may still be pending. Wait for
+`sensitivity_status` to become `set` before applying another level.
+
+A sensor can take over a minute to confirm a change. The queued script
+checks up to 30 times at five-second intervals using reads only.
+Other sensitivity requests wait in the queue. If confirmation times out
+or Core restarts, check the Hue app and refresh before retrying.
+Restarting does not repeat the write.
 
 Reads run at startup, on selection, on refresh and after a successful write
-to the displayed sensor. The background interval is 30 days. A failed read
+to the displayed sensor. The script also refreshes that sensor when it
+starts waiting for confirmation. The background interval is 30 days. A failed read
 shows an unknown ID and a diagnostic in the `error` attribute. Check that the
 sensor is available, the bridge is registered and the certificate has not
 changed. The helper requires one matching sensor and checks the range before
 writing. It checks both the bridge response and a fresh read. If verification
 fails, check notifications and refresh before retrying. The bridge may have
 applied a change even if the response was lost.
+
+### If a bridge changes IP
+
+Once the Philips Hue integration records the new address, wait up to five
+minutes or run **Refresh sensors and settings**. The package also checks at
+startup. You do not need to press the bridge button for an IP change alone.
+
+The helper reads the host of the same enabled Hue entry from
+`/config/.storage/core.config_entries`. It never edits that file. Routine
+checks with unchanged IPs make no bridge requests. For a different private
+IPv4 address, the helper checks the saved certificate before sending the
+existing key, then confirms the saved hardware ID with an authenticated
+`GET /clip/v2/resource/bridge`. It updates only the saved IP and refreshes
+the selectors. The permanent number, key, certificate pin and local name
+stay the same. Other consumers of this registration, including Hue Light
+Signals, use the new address on their next read.
+
+If verification fails, the saved address stays in place. Scheduled checks
+retry automatically. Run **Refresh sensors and settings** for details.
+
+1. Compare **Bridge IP** with the Hue app and router. Check network access
+   and confirm the Philips Hue integration has found the bridge. Missing,
+   disabled or ambiguous entries cannot supply an automatic update.
+2. If another registration uses the proposed IP or the hardware ID differs,
+   check the bridge identities before changing any registration.
+3. Only [renew the saved bridge](#credentials-and-recovery) if you confirm
+   that the same bridge has a new certificate, its key was revoked or the
+   old registration has no hardware ID. Refresh after fixing connectivity.
+
+If the notification reports a registry error, check read access to
+`/config/.storage/core.entity_registry` from Home Assistant Core and check
+the logs for registry errors. Renewing a bridge cannot fix a registry read.
 
 ### Credentials and recovery
 
@@ -680,7 +750,7 @@ before pairing. The helper checks the saved certificate fingerprint before
 sending the key on subsequent connections.
 
 **Renewing a saved bridge** is a separate operation. Use it only after confirming
-a changed IP, a new certificate or a revoked key on the same physical bridge.
+a new certificate, a revoked key or a missing saved ID on the same physical bridge.
 Select the saved bridge first. Note its permanent number in **Setup status**
 before editing **Bridge IP**. Enter the verified IP and press the bridge
 button. In **Developer tools > Actions**, use YAML mode. Replace
@@ -705,14 +775,15 @@ prevents pairing, then register that bridge again.
 
 ## Upgrade and rollback
 
-### Upgrade from 2.x to 2.7.0
+### Upgrade from 2.x or 3.0.x to 3.1.0
 
-1. Back up the private registration file. Install the matching 2.7.0 YAML
+1. Back up the private registration file. Install the matching 3.1.0 YAML
    and Python files, check the configuration and restart Core. Existing
    registrations carry over on the same bridge. If you have replaced the
    physical bridge, [register the new bridge](#register-your-hue-bridges).
    Renewal only works for the original hardware.
-2. Replace the daily card with the [vertical stack](#suggested-lovelace-layout).
+2. Existing 2.7.0 cards and automation calls still work. Update the daily
+   card from the [vertical stack](#suggested-lovelace-layout) to show API and status.
    From 2.6.0 you can append just the final conditional **Edit schedule**
    card. From 2.5.0 append the final three cards for schedules.
    If upgrading from
@@ -724,7 +795,16 @@ prevents pairing, then register that bridge again.
    the first refresh caches Hue names. Review automations that compare
    bridge names as text. Entity IDs and numbered renewal labels stay the same.
 
+To stop automatic IP updates, restore the previous matching 3.0.x package
+and helper, check configuration and restart Core. Updated addresses work
+with the previous registration format.
+
 ### Roll back to an earlier 2.x version
+
+For 2.7.0, wait for pending changes to finish and restore any changed
+levels in Hue. Restore both 2.7.0 files, check configuration and restart
+Core. Keep your registrations and remove the API and status lines from
+the daily card if you added them.
 
 For 2.6.0, remove the **Edit schedule** card and callers of the Apply and
 setter scripts. Restore both 2.6.0 files, check configuration and restart
