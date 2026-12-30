@@ -41,9 +41,16 @@ and paste the URL.
 
 ## Control when a device charges
 
-Choose when Home Assistant switches the charger on and off. For example, set
-the lower limit to **20%** and the upper limit to **80%**. When the battery
-drops to 20%, charging starts. At 80%, it stops.
+Both blueprints start charging at **20%** and stop at **80%** by default.
+You can set the start level from **1% to 99%** and the stop level from
+**50% to 100%**. For example, choose **65%** and **80%** to start charging
+at or below 65% and stop at or above 80%. Between those levels, the switch
+keeps its current state.
+
+Keep the start level below the stop level. If the start level is equal to
+or higher than the stop level, the automation starts charging one percentage
+point below the stop level. For example, setting both sliders to **80%**
+starts charging at **79%**. The saved slider values stay unchanged.
 
 ### The device stays plugged in
 
