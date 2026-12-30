@@ -1,12 +1,40 @@
+# Assign actions to one Flic button using hub gestures or custom timing.
+# Custom timing requires the Flic timing package.
+
 blueprint:
   name: Flic button gestures
   domain: automation
-  description: >-
-    Set up one automation per Flic button. Choose how to recognize gestures,
-    then expand the gestures you want to use. Empty sections run no actions.
-    Select the main button sensor from the Flic Hub Studio bridge. Both modes
-    check its connectivity sensor and honor the timing tester's pause switch.
-    [Setup and timing package](https://github.com/tjuuljensen/Home-Assistant-Contributions#use-a-flic-button)
+  description: |
+    ## Assign several gestures to one Flic button
+
+    For example, use a single tap to toggle a lamp, a double tap to set a
+    scene and a hold to turn off all the lights in the room.
+
+    ### Set up the button
+
+    1. Select the main button sensor from the Flic Hub Studio bridge.
+       It should turn on when pressed and off when released.
+    2. Choose how to recognize gestures below.
+    3. Expand each gesture you want and add actions. Leave the others empty.
+       Disable older handlers for this button to avoid duplicate actions.
+
+    ### Choose how to recognize gestures
+
+    **Custom timing** (default) supports one to five taps or one hold.
+    [Install the timing package](https://github.com/tjuuljensen/Home-Assistant-Contributions#use-a-flic-button)
+    first. Start with a 500 ms gap and an 800 ms hold. Home Assistant waits
+    for a full gap after release before choosing one action list. Mixed taps
+    and holds or more than five taps run nothing. Wait for the actions to
+    finish before starting a new sequence.
+
+    **Native Flic** runs a single tap, double tap or hold as soon as the hub
+    reports it. The bridge is detected automatically. Timing settings and
+    three to five tap actions are ignored. A new gesture interrupts the
+    previous actions, even if the new list is empty.
+
+    **If nothing happens**, check the connectivity sensor and the tester's
+    pause switch. Native Flic also needs a bridge that reports
+    `bridge_transport` on the main sensor.
   input:
     button:
       name: Flic button
@@ -33,11 +61,13 @@ blueprint:
               value: restart
     custom_timing:
       name: Custom timing settings
+      description: Adjust these values only when using Custom timing.
       icon: mdi:timer-outline
       collapsed: true
       input:
         gap_ms:
           name: Maximum gap from release to next press
+          description: Raise this if a double tap becomes two single taps. A longer gap also delays the action.
           default: 500
           selector:
             number:
@@ -48,6 +78,7 @@ blueprint:
               mode: slider
         hold_ms:
           name: Minimum hold duration
+          description: A press lasting at least this long counts as a hold. Release to finish the gesture.
           default: 800
           selector:
             number:
