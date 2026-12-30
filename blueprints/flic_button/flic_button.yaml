@@ -32,6 +32,12 @@ blueprint:
     three to five tap actions are ignored. A new gesture interrupts the
     previous actions, even if the new list is empty.
 
+    **Need help choosing your timings?** Use the optional
+    [Flic Timing Tester](https://github.com/tjuuljensen/Home-Assistant-Contributions/tree/main/packages/flic_timing)
+    to measure the gaps between taps and the length of a hold on your button.
+    You can see which gesture Home Assistant recognizes before you set up
+    your actions. Native Flic needs neither the timing package nor the tester.
+
     **If nothing happens**, check the connectivity sensor and the tester's
     pause switch. Native Flic also needs a bridge that reports
     `bridge_transport` on the main sensor.
@@ -61,7 +67,10 @@ blueprint:
               value: restart
     custom_timing:
       name: Custom timing settings
-      description: Adjust these values only when using Custom timing.
+      description: |
+        Adjust these values only for Custom timing. Try a few taps and holds
+        in the [Flic Timing Tester](https://github.com/tjuuljensen/Home-Assistant-Contributions/tree/main/packages/flic_timing)
+        to find a gap and hold duration that feel comfortable.
       icon: mdi:timer-outline
       collapsed: true
       input:
@@ -151,7 +160,6 @@ blueprint:
 # The selector values double as HA run modes. A custom run owns the whole
 # sequence. A new native gesture can interrupt the previous action list.
 mode: !input recognition_mode
-max_exceeded: silent
 trigger_variables:
   flic_button: !input button
   flic_mode: !input recognition_mode
@@ -195,6 +203,12 @@ variables:
     {% endif %}
     {{- {'single': 'tap_1', 'double': 'tap_2', 'hold': 'hold'}.get(click, 'invalid') }}
 conditions:
+  # The active timing script counts subsequent presses. Skip a second start
+  # before single mode logs "Already running", but allow native restarts.
+  - condition: template
+    value_template: >-
+      {{ trigger.id | default('') != 'custom'
+         or state_attr(this.entity_id, 'current') | int(0) == 0 }}
   # Reject unrelated events before HA can interrupt a running native action.
   - condition: template
     value_template: "{{ trigger.id | default('') == 'custom' or native_gesture != 'invalid' }}"
