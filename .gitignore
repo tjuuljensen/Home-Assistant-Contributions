@@ -13,6 +13,7 @@
 !packages/battery_alert/
 !packages/copy_move_todo_list
 !packages/flic_timing/
+!packages/flic_timing/images/
 !packages/hue_motion_sensor_sensitivity/
 !packages/hue_motion_sensor_sensitivity/images/
 !packages/pollen_denmark/

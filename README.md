@@ -12,7 +12,7 @@ by type, with links to the source files, companion scripts and guides.
 | I want to… | What I’ll need |
 | --- | --- |
 | [Control when a device charges](#control-when-a-device-charges) | A battery percentage and a smart plug or switch |
-| [Use a Flic button](#use-a-flic-button) | A Flic button and a Flic Hub running the Flic Hub Studio bridge |
+| [Use a Flic button](#use-a-flic-button) or [test its timing](packages/flic_timing/README.md) | A Flic button and a Flic Hub running the Flic Hub Studio bridge |
 | [See which batteries need replacing](#see-which-batteries-need-replacing) | Devices that report battery levels to Home Assistant |
 | [Copy or move to-do items](#copy-or-move-to-do-items) | Two Home Assistant to-do lists |
 | [Adjust Hue motion sensitivity and edit start times](#adjust-hue-motion-sensitivity) | The Philips Hue integration and either a bridge-connected motion sensor or a MotionAware area on a Hue Bridge Pro |
@@ -100,14 +100,10 @@ Leave gestures you don't use empty.
 [![Import Flic button gestures into Home Assistant](https://my.home-assistant.io/badges/blueprint_import.svg)](https://my.home-assistant.io/redirect/blueprint_import/?blueprint_url=https://github.com/tjuuljensen/Home-Assistant-Contributions/blob/main/blueprints/flic_button/flic_button.yaml)
 [View the Flic blueprint](blueprints/flic_button/flic_button.yaml)
 
-**Find comfortable timings.** With the package installed, paste the
-[tester card](packages/flic_timing/flic-timing-card.yaml) into a Manual
-dashboard card. Select a button, **Any gesture** and **Feedback only**.
-Pause this button's blueprint actions while testing. Other listeners may
-still run. Try a double tap and adjust **Max gap** until both taps register
-together. Choose **Finish testing** and copy your timings into the
-automation's **Custom timing settings**. The tester always measures raw
-presses, even if the automation uses Native Flic.
+**Did a double tap arrive as two single taps?** The
+[Flic timing tester](packages/flic_timing/README.md) shows the gap between
+presses and compares the hub and Home Assistant readings. Start with
+**Feedback only**. You can try the tester without importing the blueprint.
 
 **Switching bridges?** Stop the old bridge first. Keep the same button and
 connectivity entity IDs. Native Flic checks the button's `bridge_transport`
@@ -372,7 +368,7 @@ for file locations.
 | --- | --- | --- |
 | [Battery Alert](packages/battery_alert/battery_alert.README.md) | [`battery_alert.yaml`](packages/battery_alert/battery_alert.yaml) | [`battery_alert.jinja`](custom_templates/battery_alert.jinja) |
 | [Copy/Move To-Do List](packages/copy_move_todo_list/copy_move_todo_list_package.README.md) | [`copy_move_todo_list_package.yaml`](packages/copy_move_todo_list/copy_move_todo_list_package.yaml) | None |
-| [Flic timing](#use-a-flic-button) | [`flic_timing.yaml`](packages/flic_timing/flic_timing.yaml) | None |
+| [Flic timing](packages/flic_timing/README.md) | [`flic_timing.yaml`](packages/flic_timing/flic_timing.yaml) | None |
 | [Hue Motion Sensor Sensitivity](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md) | [`hue_motion_sensor_sensitivity.yaml`](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.yaml) | [`hue-motion-sensor-hub-data.py`](utils/hue-motion-sensor-hub-data.py) |
 | [ODIN Feedparser](packages/odin_feedparser/odin_feedparser.README.md) · [Entity reference](packages/odin_feedparser/odin_feedparser.reference.md) | [`odin_feedparser.yaml`](packages/odin_feedparser/odin_feedparser.yaml) | [`odin.jinja`](custom_templates/odin.jinja) |
 | [Pollen Denmark](packages/pollen_denmark/pollen_denmark.README.md) | [`pollen_denmark.yaml`](packages/pollen_denmark/pollen_denmark.yaml) | None |
@@ -404,7 +400,7 @@ See [requirements and command examples](#maintain-your-home-assistant-setup).
 
 ### Dashboard examples
 
-- [Flic timing tester](packages/flic_timing/flic-timing-card.yaml) needs the [Flic timing package](#use-a-flic-button).
+- [Flic timing card](packages/flic_timing/flic-timing-card.yaml) with [setup steps and example results](packages/flic_timing/README.md).
 - [Battery Alert card](packages/battery_alert/battery_alert.README.md#recommended-dashboard-card)
   and [Hue controls](packages/hue_motion_sensor_sensitivity/hue_motion_sensor_sensitivity.README.md#suggested-lovelace-layout)
   are in the package guides.
